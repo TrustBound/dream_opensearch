@@ -20,7 +20,7 @@
 
 ## What is Dream OpenSearch?
 
-Dream OpenSearch is an HTTP client for OpenSearch, and for Elasticsearch clusters with the same document and search APIs. It indexes, searches and deletes documents, loads them in bulk and manages indexes, with a function for each job. Every failure comes back as a typed error, so you match on `Rejected`, `Unavailable` or `TimedOut` and decide what to retry.
+Dream OpenSearch puts search in your Gleam app. Index, search and clean up your documents with one clear call each, from a single record to millions at once. When the cluster says no, you know exactly why and whether it's worth trying again. Your password never ends up in your logs.
 
 ## Features
 
