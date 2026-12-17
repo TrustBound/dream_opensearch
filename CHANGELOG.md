@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `client.to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. `InvalidUrl` gives `Invalid`, `Unavailable` gives `Unavailable`, `TimedOut` gives `Timeout`, `Rejected` with status 404 gives `NotFound`, `Rejected` with status 409 gives `Conflict`, and every other error gives `Failed`. The message is the text of `describe_error`. Each error keeps the `OpenSearchError` as the cause, except `NotFound`, which has no cause.
-- `dream_errors` (`>= 1.0.0 and < 2.0.0`) is a new dependency.
+- `client.opensearch_error_to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. `InvalidUrl` gives `Invalid`, `Unavailable` gives `Unavailable`, `TimedOut` gives `Timeout`, `Rejected` with status 404 gives `NotFound`, `Rejected` with status 409 gives `Conflict`, and every other error gives `Failed`. The message is the text of `describe_error`. Each error keeps the `OpenSearchError` as the cause, `NotFound` too.
+- `dream_errors` (`>= 2.0.0 and < 3.0.0`) is a new dependency.
 
 ### Documentation
 
-- The guide "Handling errors" shows the mapping of each `OpenSearchError`.
+- The guide "Handling errors" shows the mapping of each `OpenSearchError`, and how the cause of a `NotFound` tells a missing index from a missing document.
 
 ### Testing
 

@@ -9,9 +9,10 @@
 //// Each `text` block of the guide is a file in `test/outputs/`, and a test
 //// here compares it with the real output (see `guide_output`).
 
+import dream_errors.{Failed}
 import dream_opensearch/client.{
   type Client, InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut,
-  Unavailable,
+  Unavailable, opensearch_error_to_error, send_request,
 }
 import dream_opensearch/document
 import dream_test/matchers.{be_equal, or_fail_with, should}
@@ -29,6 +30,7 @@ import opensearch_test_server.{
 }
 import snippets/guide_handling_errors_classify.{type ErrorDetails, ErrorDetails}
 import snippets/guide_handling_errors_log
+import snippets/guide_handling_errors_not_found.{is_missing_index}
 import snippets/guide_handling_errors_timeout
 
 /// `details` with the field labels, as the guide shows it.
@@ -43,6 +45,18 @@ fn labelled(details: Result(ErrorDetails, Nil)) -> String {
     Error(Nil) -> "Error(Nil)"
   }
   |> guide_output.lines
+}
+
+/// Reads document 9 of `index`, which does not exist, and tells whether the
+/// shared error of the answer is a missing index.
+fn is_missing_index_on_read(
+  opensearch: Client,
+  index: String,
+) -> Result(Bool, String) {
+  case send_request(opensearch, http.Get, "/" <> index <> "/_doc/9", "") {
+    Ok(body) -> Error("Expected no document, got " <> body)
+    Error(error) -> Ok(is_missing_index(opensearch_error_to_error(error)))
+  }
 }
 
 fn client_for(reply: Reply) -> Client {
@@ -267,6 +281,57 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Error(InvalidResponseBody(status: 200)))
         |> or_fail_with("Expected the UTF-8 error")
+      }),
+    ]),
+    group("step 2: telling a missing index from a missing document", [
+      it("tells a missing index from a missing document", fn() {
+        // Arrange
+        let found = {
+          use opensearch, existing, missing <- opensearch_cluster.with_two_indexes(
+            "users",
+          )
+          use _ <- result.try(
+            document.create_index(opensearch, existing, "{}")
+            |> result.map_error(string.inspect),
+          )
+
+          // Act
+          use document_missing <- result.try(is_missing_index_on_read(
+            opensearch,
+            existing,
+          ))
+          use index_missing <- result.try(is_missing_index_on_read(
+            opensearch,
+            missing,
+          ))
+          Ok([document_missing, index_missing])
+        }
+
+        // Assert
+        found
+        |> should
+        |> be_equal(Ok([False, True]))
+        |> or_fail_with("Expected only the missing index to be named")
+      }),
+      it("names no missing index for an error of another kind", fn() {
+        // Arrange
+        let error =
+          Failed(
+            "OpenSearch rejected the request with status 400",
+            Rejected(
+              status: 400,
+              body: "{\"error\":{\"type\":\"index_not_found_exception\",\"reason\":\"no such index [books]\"}}",
+            ),
+          )
+
+        // Act
+        let found = is_missing_index(error)
+
+        // Assert
+        found
+        |> should
+        |> be_equal(False)
+        |> or_fail_with("Expected no missing index for a failure")
       }),
     ]),
     group("step 2: error_details", [

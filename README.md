@@ -30,9 +30,9 @@ A standalone HTTP client for OpenSearch (or Elasticsearch) clusters. It indexes,
 - ✅ Bulk operations
 - ✅ Query builder helpers
 - ✅ Typed errors: match on `Rejected`, `Unavailable`, `TimedOut` and more
-- ✅ Shared errors: `client.to_error` maps an `OpenSearchError` to `dream_errors.Error`, the error type of the Dream packages
+- ✅ Shared errors: `client.opensearch_error_to_error` maps an `OpenSearchError` to `dream_errors.Error`, the error type of the Dream packages
 - ✅ A client from a `dream_http_client` request, for a timeout, a recorder or a certificate authority
-- ✅ Zero dependencies on Dream or other frameworks
+- ✅ Works on its own: you don't need the rest of Dream to use it
 
 ## Installation
 
