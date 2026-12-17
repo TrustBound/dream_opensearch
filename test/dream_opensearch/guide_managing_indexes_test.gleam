@@ -11,89 +11,24 @@
 //// of `copy_index` is checked on the local test server too, because a
 //// cluster does not report the requests it got.
 
-import dream_opensearch/client.{type Client}
+import dream_opensearch/client
 import dream_opensearch/document
 import dream_opensearch/query
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
-import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
+import fixtures/guide_managing_indexes_fixture.{
+  client_for_body, create_and_load, hit_total, load_two_books, stable_body,
+  stable_file, varying_fields,
+}
+import fixtures/guide_output
+import fixtures/guide_responses
+import fixtures/opensearch_cluster
+import fixtures/opensearch_test_server.{Respond}
 import gleam/http
-import gleam/json
 import gleam/result
-import gleam/string
-import guide_output
-import guide_responses
-import opensearch_cluster
-import opensearch_test_server.{Respond}
 import snippets/guide_managing_indexes_create
 import snippets/guide_managing_indexes_maintain
-
-fn client_for_body(body: String) -> Client {
-  let server = opensearch_test_server.start(Respond(200, body))
-  opensearch_cluster.client_for(opensearch_test_server.base_url(server))
-}
-
-fn load_two_books(opensearch: Client, index: String) -> Result(Nil, String) {
-  let action = fn(id) {
-    "{\"index\":{\"_index\":\"" <> index <> "\",\"_id\":\"" <> id <> "\"}}\n"
-  }
-  document.bulk(
-    opensearch,
-    action("1")
-      <> "{\"title\":\"Programming Gleam\",\"author\":\"Jo Lee\",\"year\":2024,\"in_stock\":true}\n"
-      <> action("2")
-      <> "{\"title\":\"Gleam for Erlang Developers\",\"author\":\"Sam Park\",\"year\":2022,\"in_stock\":false}\n",
-  )
-  |> result.replace(Nil)
-  |> opensearch_cluster.as_text
-}
-
-fn create_and_load(opensearch: Client, index: String) -> Result(Nil, String) {
-  use Nil <- result.try(
-    guide_managing_indexes_create.create_books_index(opensearch, index)
-    |> opensearch_cluster.as_text,
-  )
-  use Nil <- result.try(load_two_books(opensearch, index))
-  guide_managing_indexes_maintain.refresh_index(opensearch, index)
-  |> opensearch_cluster.as_text
-}
-
-fn hit_total(body: String) -> Result(Int, String) {
-  json.parse(body, decode.at(["hits", "total", "value"], decode.int))
-  |> result.replace_error("Unexpected search response: " <> body)
-}
-
-/// The field of a response body that changes from run to run.
-const varying_fields = ["took"]
-
-/// `body` with its index UUID, which changes from run to run, written as
-/// `<index UUID>`. A body with no `error.index_uuid` stays as it is.
-fn without_index_uuid(body: String) -> String {
-  case json.parse(body, decode.at(["error", "index_uuid"], decode.string)) {
-    Ok(uuid) -> string.replace(body, uuid, "<index UUID>")
-    Error(_) -> body
-  }
-}
-
-/// The stable fields of a body from the index `index` of a test.
-fn stable_body(body: String, index: String) -> Result(Dynamic, String) {
-  guide_output.stable_body(
-    without_index_uuid(body),
-    index,
-    "books",
-    varying_fields,
-  )
-}
-
-/// The stable fields of the output file `name`.
-fn stable_file(name: String) -> Result(Dynamic, String) {
-  guide_output.stable_json(
-    without_index_uuid(guide_output.file(name)),
-    varying_fields,
-  )
-}
 
 pub fn tests() -> TestSuite {
   describe("managing indexes guide", [

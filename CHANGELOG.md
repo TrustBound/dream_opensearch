@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Testing
 
-- 281 tests, 0 failed, 100% line coverage (137/137 lines of `src/`), in 18.4 seconds over one run, with the coverage report on. Apple M1 Max, 10 cores, 64 GB, macOS 26.5.1, OTP 29, Gleam 1.19.2, OpenSearch 2.19.1 in Docker on the same machine.
+- 285 tests, 0 failed, 100% line coverage (134/134 lines of `src/`), in 19.7 seconds over one run, with the coverage report on. Apple M1 Max, 10 cores, 64 GB, macOS 27.2.1, OTP 29, Gleam 1.19.2, OpenSearch 2.19.1 in Docker on the same machine.
 
 ## [4.0.0] - 2026-11-25
 

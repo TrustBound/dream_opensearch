@@ -11,62 +11,29 @@
 
 import dream_errors.{Failed}
 import dream_opensearch/client.{
-  type Client, InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut,
-  Unavailable, opensearch_error_to_error, send_request,
+  InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut, Unavailable,
 }
 import dream_opensearch/document
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
+import fixtures/guide_handling_errors_fixture.{
+  client_for, is_missing_index_on_read, labelled, search_books,
+}
+import fixtures/guide_output
+import fixtures/guide_responses
+import fixtures/opensearch_cluster
+import fixtures/opensearch_test_server.{
+  CloseWithoutAnswer, HoldWithoutAnswer, RespondBytes,
+}
 import gleam/http
 import gleam/list
 import gleam/result
 import gleam/string
-import guide_output
-import guide_responses
-import opensearch_cluster
-import opensearch_test_server.{
-  type Reply, CloseWithoutAnswer, HoldWithoutAnswer, RespondBytes,
-}
-import snippets/guide_handling_errors_classify.{type ErrorDetails, ErrorDetails}
+import snippets/guide_handling_errors_classify
 import snippets/guide_handling_errors_log
 import snippets/guide_handling_errors_not_found.{is_missing_index}
 import snippets/guide_handling_errors_timeout
-
-/// `details` with the field labels, as the guide shows it.
-fn labelled(details: Result(ErrorDetails, Nil)) -> String {
-  case details {
-    Ok(ErrorDetails(error_type:, reason:)) ->
-      "Ok(ErrorDetails(error_type: "
-      <> string.inspect(error_type)
-      <> ", reason: "
-      <> string.inspect(reason)
-      <> "))"
-    Error(Nil) -> "Error(Nil)"
-  }
-  |> guide_output.lines
-}
-
-/// Reads document 9 of `index`, which does not exist, and tells whether the
-/// shared error of the answer is a missing index.
-fn is_missing_index_on_read(
-  opensearch: Client,
-  index: String,
-) -> Result(Bool, String) {
-  case send_request(opensearch, http.Get, "/" <> index <> "/_doc/9", "") {
-    Ok(body) -> Error("Expected no document, got " <> body)
-    Error(error) -> Ok(is_missing_index(opensearch_error_to_error(error)))
-  }
-}
-
-fn client_for(reply: Reply) -> Client {
-  let server = opensearch_test_server.start(reply)
-  opensearch_cluster.client_for(opensearch_test_server.base_url(server))
-}
-
-fn search_books(opensearch: Client) -> Result(String, client.OpenSearchError) {
-  document.search(opensearch, "books", "{}")
-}
 
 pub fn tests() -> TestSuite {
   describe("handling errors guide", [

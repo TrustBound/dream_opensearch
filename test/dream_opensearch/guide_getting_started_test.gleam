@@ -10,95 +10,24 @@
 //// Each `text` block of the guide is a file in `test/outputs/`, and a test
 //// here compares it with the real output (see `guide_output`).
 
-import dream_opensearch/client.{type Client}
+import dream_opensearch/client
 import dream_opensearch/document
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
-import gleam/dynamic/decode
-import gleam/http
-import gleam/json
+import fixtures/guide_getting_started_fixture.{
+  alice, base_url, captured_request, create_empty_index, field_type,
+  labelled_users, result_and_version, varying_fields,
+}
+import fixtures/guide_output
+import fixtures/guide_responses
+import fixtures/opensearch_cluster
+import fixtures/opensearch_test_server.{Respond}
 import gleam/list
 import gleam/result
 import gleam/string
-import guide_output
-import guide_responses
-import opensearch_cluster
-import opensearch_test_server.{type TestServer, Respond}
 import snippets/guide_getting_started_connect
-import snippets/guide_getting_started_user_store.{type User, User}
-
-const alice = User(id: "123", name: "Alice", email: "alice@example.com")
-
-fn base_url(opensearch: Client) -> String {
-  opensearch_cluster.base_url_of(opensearch)
-}
-
-/// `result` and `_version` of the body of an index or delete response.
-fn result_and_version(body: String) -> Result(#(String, Int), String) {
-  let decoder = {
-    use outcome <- decode.field("result", decode.string)
-    use version <- decode.field("_version", decode.int)
-    decode.success(#(outcome, version))
-  }
-  json.parse(body, decoder)
-  |> result.replace_error("Unexpected body: " <> body)
-}
-
-/// The `type` of the field `field` in the mapping of `index`.
-fn field_type(
-  opensearch: Client,
-  index: String,
-  field: String,
-) -> Result(String, String) {
-  use body <- result.try(
-    client.send_request(opensearch, http.Get, "/" <> index <> "/_mapping", "")
-    |> opensearch_cluster.as_text,
-  )
-  json.parse(
-    body,
-    decode.at([index, "mappings", "properties", field, "type"], decode.string),
-  )
-  |> result.replace_error("Unexpected mapping: " <> body)
-}
-
-/// The fields of a response body that change from run to run.
-const varying_fields = ["took", "max_score", "_score"]
-
-/// The next request that `server` got, as the guide shows a request.
-fn captured_request(server: TestServer) -> Result(String, Nil) {
-  use request <- result.map(opensearch_test_server.await_request(server))
-  guide_output.request(request.method, request.target, request.body)
-}
-
-/// `found` with the field labels of `User`, as the guide shows it.
-fn labelled_users(found: Result(List(User), String)) -> String {
-  case found {
-    Ok(users) ->
-      "Ok([" <> string.join(list.map(users, labelled_user), ", ") <> "])"
-    Error(message) -> "Error(" <> string.inspect(message) <> ")"
-  }
-  |> guide_output.lines
-}
-
-fn labelled_user(user: User) -> String {
-  "User(id: "
-  <> string.inspect(user.id)
-  <> ", name: "
-  <> string.inspect(user.name)
-  <> ", email: "
-  <> string.inspect(user.email)
-  <> ")"
-}
-
-fn create_empty_index(
-  opensearch: Client,
-  index: String,
-) -> Result(Nil, String) {
-  document.create_index(opensearch, index, "{}")
-  |> result.replace(Nil)
-  |> opensearch_cluster.as_text
-}
+import snippets/guide_getting_started_user_store
 
 pub fn tests() -> TestSuite {
   describe("getting started guide", [

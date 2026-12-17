@@ -12,97 +12,40 @@
 
 import dream_errors.{Conflict, Failed, Invalid, NotFound, Timeout}
 import dream_http_client/client.{
-  type ClientRequest, Header, add_header, get_headers, get_host, get_path, host,
-  path, query, scheme, timeout,
+  Header, add_header, get_headers, get_host, get_path, host, path, query,
+  timeout,
 } as http_client
 import dream_http_client/recorder.{Playback, stop}
 import dream_opensearch/client.{
-  type Client, InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut,
-  Unavailable, base_request, describe_error, from_request,
-  opensearch_error_to_error, send_request,
+  InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut, Unavailable,
+  base_request, describe_error, from_request, opensearch_error_to_error,
+  send_request,
 }
-import dream_opensearch/document.{create_index, delete_index}
+import dream_opensearch/document.{create_index}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
+import fixtures/client_fixture.{
+  local_base, recorded_round_trip, recordings_directory,
+}
+import fixtures/opensearch_cluster.{
+  as_text, base_url_of, client_for, error_type_and_status, recorded_client,
+  recorder_mode, rejected_body, with_index,
+}
+import fixtures/opensearch_test_server.{
+  CaptureRawBytes, HoldWithoutAnswer, Respond, RespondBytes, await_raw_bytes,
+  await_request, base_url, base_url_with_userinfo, header_values, request_body,
+  request_line, start, unreachable_base_url, unused_port,
+}
 import gleam/bit_array.{slice}
-import gleam/dynamic/decode.{at, bool}
-import gleam/http.{Delete, Get, Http, Patch, Post, Put}
+import gleam/dynamic/decode.{at}
+import gleam/http.{Delete, Get, Patch, Post, Put}
 import gleam/int.{to_string}
 import gleam/json.{parse}
 import gleam/list.{map}
 import gleam/result
 import gleam/string.{inspect, repeat, replace}
-import opensearch_cluster.{
-  as_text, base_url_of, client_for, error_type_and_status, recorded_client,
-  recorder_mode, rejected_body, with_index,
-}
-import opensearch_test_server.{
-  type TestServer, CaptureRawBytes, HoldWithoutAnswer, Respond, RespondBytes,
-  await_raw_bytes, await_request, base_url, base_url_with_userinfo,
-  header_values, request_body, request_line, start, unreachable_base_url,
-  unused_port,
-}
 import snippets/doc_client_to_error.{get_document}
-
-/// The recordings of the recorded round trip. Record them again with
-/// `RECORD_OPENSEARCH=true gleam test`, with the cluster of
-/// `docker-compose.yml` running.
-const recordings_directory = "test/recordings/client_round_trip"
-
-/// The index of the recorded round trip. The recordings hold its name, so
-/// it is the same in every run.
-const recorded_index = "recorded_books"
-
-/// A base request for the local test server `server`.
-fn local_base(server: TestServer) -> ClientRequest {
-  http_client.new()
-  |> scheme(Http)
-  |> host("127.0.0.1")
-  |> http_client.port(opensearch_test_server.port(server))
-}
-
-/// Creates the index, indexes one book, gets it and deletes the index.
-/// Returns the `result` of the index answer, the title of the book and the
-/// `acknowledged` of the delete answer.
-fn recorded_round_trip(
-  opensearch: Client,
-) -> Result(#(String, String, Bool), String) {
-  use _ <- result.try(
-    create_index(opensearch, recorded_index, "{}")
-    |> as_text,
-  )
-  use indexed <- result.try(
-    document.index(
-      opensearch,
-      recorded_index,
-      "1",
-      "{\"title\":\"Programming Gleam\"}",
-    )
-    |> as_text,
-  )
-  use fetched <- result.try(
-    send_request(opensearch, Get, "/" <> recorded_index <> "/_doc/1", "")
-    |> as_text,
-  )
-  use deleted <- result.try(
-    delete_index(opensearch, recorded_index)
-    |> as_text,
-  )
-  use outcome <- result.try(
-    parse(indexed, at(["result"], decode.string))
-    |> result.replace_error("Unexpected index answer: " <> indexed),
-  )
-  use title <- result.try(
-    parse(fetched, at(["_source", "title"], decode.string))
-    |> result.replace_error("Unexpected document: " <> fetched),
-  )
-  use acknowledged <- result.try(
-    parse(deleted, at(["acknowledged"], bool))
-    |> result.replace_error("Unexpected delete answer: " <> deleted),
-  )
-  Ok(#(outcome, title, acknowledged))
-}
 
 pub fn tests() -> TestSuite {
   describe("dream_opensearch/client", [

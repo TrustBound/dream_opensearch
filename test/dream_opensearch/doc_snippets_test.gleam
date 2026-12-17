@@ -5,23 +5,25 @@
 //// own index from `opensearch_cluster.with_index` and deletes it at the end.
 //// The tests check what each example stores, finds or returns.
 
-import dream_opensearch/client.{type Client, type OpenSearchError, send_request}
+import dream_opensearch/client.{send_request}
 import dream_opensearch/document.{create_index}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
+import fixtures/doc_snippets_fixture.{
+  found_ids, products, result_field, stored_field, users,
+}
+import fixtures/opensearch_cluster.{
+  as_text, base_url_of, client_for, error_type_and_status, refresh,
+  rejected_body, with_index,
+}
+import fixtures/opensearch_test_server.{unused_port}
 import gleam/dynamic/decode.{at, bool, subfield, success}
 import gleam/http.{Get}
 import gleam/int.{to_string}
 import gleam/json.{parse}
-import gleam/list.{sort, try_map}
 import gleam/result.{map, map_error, replace_error, try}
-import gleam/string.{compare, replace}
-import opensearch_cluster.{
-  as_text, base_url_of, client_for, error_type_and_status, refresh,
-  rejected_body, with_index,
-}
-import opensearch_test_server.{unused_port}
+import gleam/string.{replace}
 import snippets/doc_client_describe_error.{health_line}
 import snippets/doc_client_new.{
   create_client_with_credentials, create_local_client,
@@ -41,76 +43,6 @@ import snippets/doc_query_match_all.{search_all_users}
 import snippets/doc_query_quick_start.{search_by_name, search_by_status}
 import snippets/doc_query_range.{search_products_by_price}
 import snippets/doc_query_term.{search_active_users}
-
-/// Alice, active, and Bob, inactive, as users 1 and 2.
-const users = [
-  #(
-    "1",
-    "{\"name\":\"Alice\",\"email\":\"alice@example.com\",\"status\":\"active\"}",
-  ),
-  #(
-    "2",
-    "{\"name\":\"Bob\",\"email\":\"bob@example.com\",\"status\":\"inactive\"}",
-  ),
-]
-
-/// Three products, at the prices 5, 50 and 500.
-const products = [
-  #("1", "{\"name\":\"Pen\",\"price\":5}"),
-  #("2", "{\"name\":\"Lamp\",\"price\":50}"),
-  #("3", "{\"name\":\"Desk\",\"price\":500}"),
-]
-
-/// Indexes each `#(id, json)` of `documents` in `index`, then refreshes it.
-fn load(
-  opensearch: Client,
-  index: String,
-  documents: List(#(String, String)),
-) -> Result(Nil, String) {
-  use _ <- try(
-    try_map(documents, fn(entry) {
-      document.index(opensearch, index, entry.0, entry.1)
-    })
-    |> as_text,
-  )
-  refresh(opensearch, index)
-}
-
-/// Runs `search` on a new index with `documents`, and returns the IDs of the
-/// hits, sorted.
-fn found_ids(
-  prefix: String,
-  documents: List(#(String, String)),
-  search: fn(Client, String) -> Result(String, OpenSearchError),
-) -> Result(List(String), String) {
-  use opensearch, index <- with_index(prefix)
-  use Nil <- try(load(opensearch, index, documents))
-  use body <- try(search(opensearch, index) |> as_text)
-  parse(body, at(["hits", "hits"], decode.list(at(["_id"], decode.string))))
-  |> map(sort(_, compare))
-  |> replace_error("Unexpected search response: " <> body)
-}
-
-/// The value of the field `field` in the `_source` of document 123 of
-/// `index`.
-fn stored_field(
-  opensearch: Client,
-  index: String,
-  field: String,
-) -> Result(String, String) {
-  use body <- try(
-    send_request(opensearch, Get, "/" <> index <> "/_doc/123", "")
-    |> as_text,
-  )
-  parse(body, at(["_source", field], decode.string))
-  |> replace_error("Unexpected document: " <> body)
-}
-
-/// The `result` field of an index or delete response.
-fn result_field(body: String) -> Result(String, String) {
-  parse(body, at(["result"], decode.string))
-  |> replace_error("Unexpected response: " <> body)
-}
 
 pub fn tests() -> TestSuite {
   describe("doc comment snippets", [
