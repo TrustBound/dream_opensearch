@@ -79,7 +79,7 @@ When the server closes the connection with no answer, the client sends a GET, HE
 
 ### The shared error type
 
-`client.to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. An app that also uses other Dream packages can then handle all their errors with one type. The message is the text of `client.describe_error`, for developers and logs.
+`client.opensearch_error_to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. An app that also uses other Dream packages can then handle all their errors with one type. The message is the text of `client.describe_error`, for developers and logs.
 
 | `OpenSearchError` | `dream_errors.Error` |
 |:---|:---|
@@ -90,7 +90,7 @@ When the server closes the connection with no answer, the client sends a GET, HE
 | `Rejected(status: 409, body)` | `Conflict` |
 | `Rejected` with another status, `InvalidResponseBody(status)`, `NoRecording(..)` | `Failed` |
 
-Each one keeps the `OpenSearchError` as the cause, except `NotFound`, which has no cause. Its message holds the status and the body of the answer.
+Each one keeps the `OpenSearchError` as the cause, `NotFound` too. So the body of a 404 answer is still there for your code to read, as [Step 2](#step-2-read-the-details-of-an-opensearch-error) shows.
 
 ## Step 2: Read the details of an OpenSearch error
 
@@ -143,6 +143,34 @@ Ok(ErrorDetails(error_type: "index_not_found_exception", reason: "no such index 
 For a 401 with the body `Unauthorized`, a 502 page from a proxy, or an empty body, it returns `Error(Nil)`.
 
 Now your code matches on the case it cares about. For example, a search screen shows "no results" for the error type `index_not_found_exception`, and "search is down, try again" for `Unavailable`.
+
+The same works on the shared error of `client.opensearch_error_to_error`. OpenSearch answers 404 both for a missing document, which is a normal answer, and for a missing index, which means that the app is set up wrong. Both give `NotFound`, and the cause tells them apart:
+
+### Tell a missing index from a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_not_found.gleam#L6-L26"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+
+```gleam
+import dream_errors.{type Error, NotFound}
+import dream_opensearch/client.{type OpenSearchError}
+import snippets/guide_handling_errors_classify.{
+  type ErrorDetails, ErrorDetails, error_details,
+}
+
+/// True when a `NotFound` comes from a missing index, and not from a
+/// missing document. A missing index means that the app is set up wrong.
+pub fn is_missing_index(error: Error(OpenSearchError)) -> Bool {
+  case error {
+    NotFound(cause:, ..) -> names_missing_index(error_details(cause))
+    _ -> False
+  }
+}
+
+fn names_missing_index(details: Result(ErrorDetails, Nil)) -> Bool {
+  case details {
+    Ok(ErrorDetails(error_type: "index_not_found_exception", ..)) -> True
+    _ -> False
+  }
+}
+```
 
 The error type is the part of the body to match on. The status alone is not enough: status 400 means an index that already exists, a bad index name, a query OpenSearch cannot parse, and more. The `reason` is for people. Log it, but do not match on it, because its wording can change between OpenSearch versions.
 

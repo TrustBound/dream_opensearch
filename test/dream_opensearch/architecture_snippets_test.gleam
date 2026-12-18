@@ -6,12 +6,12 @@ import dream_opensearch/client
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
+import fixtures/opensearch_cluster
 import gleam/dynamic/decode
 import gleam/http
 import gleam/json
 import gleam/result
 import gleam/string
-import opensearch_cluster
 import snippets/architecture_opensearch
 
 pub fn tests() -> TestSuite {
