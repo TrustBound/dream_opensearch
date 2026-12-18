@@ -1,6 +1,6 @@
 # dream_opensearch 4.1.0 Release Notes
 
-**Release Date:** 2026-11-26
+**Release Date:** not released yet
 
 This release adds `client.to_error`. It maps an `OpenSearchError` to `dream_errors.Error`, the error type that the Dream packages share. An app that uses several Dream packages can then handle their errors with one type.
 
