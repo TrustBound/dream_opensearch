@@ -6,7 +6,7 @@
 ////
 //// ## Quick Start
 ////
-//// ### Search with query builders <a href="https://github.com/TrustBound/dream_opensearch/blob/4.0.0/test/snippets/doc_query_quick_start.gleam#L3-L23"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+//// ### Search with query builders <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_quick_start.gleam#L3-L23"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ////
 //// ```gleam
 //// import dream_opensearch/client.{type Client, type OpenSearchError}
@@ -36,7 +36,7 @@
 ////
 //// For complex queries, build the JSON manually using `gleam/json`:
 ////
-//// ### Build a custom query <a href="https://github.com/TrustBound/dream_opensearch/blob/4.0.0/test/snippets/doc_query_custom.gleam#L3-L27"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+//// ### Build a custom query <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_custom.gleam#L3-L27"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ////
 //// ```gleam
 //// import gleam/json
@@ -66,7 +66,7 @@
 //// }
 //// ```
 
-import gleam/json
+import gleam/json.{object, string, to_string}
 
 /// Build a match_all query
 ///
@@ -84,7 +84,7 @@ import gleam/json
 ///
 /// ## Example
 ///
-/// ### Search all documents <a href="https://github.com/TrustBound/dream_opensearch/blob/4.0.0/test/snippets/doc_query_match_all.gleam#L3-L13"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search all documents <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_match_all.gleam#L3-L13"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
@@ -100,8 +100,8 @@ import gleam/json
 /// }
 /// ```
 pub fn match_all() -> String {
-  json.object([#("query", json.object([#("match_all", json.object([]))]))])
-  |> json.to_string()
+  object([#("query", object([#("match_all", object([]))]))])
+  |> to_string()
 }
 
 /// Build a simple term query
@@ -126,7 +126,7 @@ pub fn match_all() -> String {
 ///
 /// ## Example
 ///
-/// ### Search for an exact value <a href="https://github.com/TrustBound/dream_opensearch/blob/4.0.0/test/snippets/doc_query_term.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search for an exact value <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_term.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
@@ -143,15 +143,15 @@ pub fn match_all() -> String {
 /// }
 /// ```
 pub fn term(field: String, value: String) -> String {
-  json.object([
+  object([
     #(
       "query",
-      json.object([
-        #("term", json.object([#(field, json.string(value))])),
+      object([
+        #("term", object([#(field, string(value))])),
       ]),
     ),
   ])
-  |> json.to_string()
+  |> to_string()
 }
 
 /// Build a range query
@@ -177,7 +177,7 @@ pub fn term(field: String, value: String) -> String {
 ///
 /// ## Example
 ///
-/// ### Search a range <a href="https://github.com/TrustBound/dream_opensearch/blob/4.0.0/test/snippets/doc_query_range.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search a range <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_range.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
@@ -194,18 +194,18 @@ pub fn term(field: String, value: String) -> String {
 /// }
 /// ```
 pub fn range(field: String, gte: String, lte: String) -> String {
-  json.object([
+  object([
     #(
       "query",
-      json.object([
+      object([
         #(
           "range",
-          json.object([
+          object([
             #(
               field,
-              json.object([
-                #("gte", json.string(gte)),
-                #("lte", json.string(lte)),
+              object([
+                #("gte", string(gte)),
+                #("lte", string(lte)),
               ]),
             ),
           ]),
@@ -213,7 +213,7 @@ pub fn range(field: String, gte: String, lte: String) -> String {
       ]),
     ),
   ])
-  |> json.to_string()
+  |> to_string()
 }
 
 /// Build a match query (full-text search)
@@ -238,7 +238,7 @@ pub fn range(field: String, gte: String, lte: String) -> String {
 ///
 /// ## Example
 ///
-/// ### Search the text of a field <a href="https://github.com/TrustBound/dream_opensearch/blob/4.0.0/test/snippets/doc_query_match.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search the text of a field <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_match.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
@@ -255,13 +255,13 @@ pub fn range(field: String, gte: String, lte: String) -> String {
 /// }
 /// ```
 pub fn match(field: String, text: String) -> String {
-  json.object([
+  object([
     #(
       "query",
-      json.object([
-        #("match", json.object([#(field, json.string(text))])),
+      object([
+        #("match", object([#(field, string(text))])),
       ]),
     ),
   ])
-  |> json.to_string()
+  |> to_string()
 }
