@@ -12,97 +12,40 @@
 
 import dream_errors.{Conflict, Failed, Invalid, NotFound, Timeout}
 import dream_http_client/client.{
-  type ClientRequest, Header, add_header, get_headers, get_host, get_path, host,
-  path, query, scheme, timeout,
+  Header, add_header, get_headers, get_host, get_path, host, path, query,
+  timeout,
 } as http_client
 import dream_http_client/recorder.{Playback, stop}
 import dream_opensearch/client.{
-  type Client, InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut,
-  Unavailable, base_request, describe_error, from_request, send_request,
-  to_error,
+  InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut, Unavailable,
+  base_request, describe_error, from_request, opensearch_error_to_error,
+  send_request,
 }
-import dream_opensearch/document.{create_index, delete_index}
+import dream_opensearch/document.{create_index}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
+import fixtures/client_fixture.{
+  local_base, recorded_round_trip, recordings_directory,
+}
+import fixtures/opensearch_cluster.{
+  as_text, base_url_of, client_for, error_type_and_status, recorded_client,
+  recorder_mode, rejected_body, with_index,
+}
+import fixtures/opensearch_test_server.{
+  CaptureRawBytes, HoldWithoutAnswer, Respond, RespondBytes, await_raw_bytes,
+  await_request, base_url, base_url_with_userinfo, header_values, request_body,
+  request_line, start, unreachable_base_url, unused_port,
+}
 import gleam/bit_array.{slice}
-import gleam/dynamic/decode.{at, bool}
-import gleam/http.{Delete, Get, Http, Patch, Post, Put}
+import gleam/dynamic/decode.{at}
+import gleam/http.{Delete, Get, Patch, Post, Put}
 import gleam/int.{to_string}
 import gleam/json.{parse}
 import gleam/list.{map}
 import gleam/result
 import gleam/string.{inspect, repeat, replace}
-import opensearch_cluster.{
-  as_text, base_url_of, client_for, error_type_and_status, recorded_client,
-  recorder_mode, rejected_body, with_index,
-}
-import opensearch_test_server.{
-  type TestServer, CaptureRawBytes, HoldWithoutAnswer, Respond, RespondBytes,
-  await_raw_bytes, await_request, base_url, base_url_with_userinfo,
-  header_values, request_body, request_line, start, unreachable_base_url,
-  unused_port,
-}
 import snippets/doc_client_to_error.{get_document}
-
-/// The recordings of the recorded round trip. Record them again with
-/// `RECORD_OPENSEARCH=true gleam test`, with the cluster of
-/// `docker-compose.yml` running.
-const recordings_directory = "test/recordings/client_round_trip"
-
-/// The index of the recorded round trip. The recordings hold its name, so
-/// it is the same in every run.
-const recorded_index = "recorded_books"
-
-/// A base request for the local test server `server`.
-fn local_base(server: TestServer) -> ClientRequest {
-  http_client.new()
-  |> scheme(Http)
-  |> host("127.0.0.1")
-  |> http_client.port(opensearch_test_server.port(server))
-}
-
-/// Creates the index, indexes one book, gets it and deletes the index.
-/// Returns the `result` of the index answer, the title of the book and the
-/// `acknowledged` of the delete answer.
-fn recorded_round_trip(
-  opensearch: Client,
-) -> Result(#(String, String, Bool), String) {
-  use _ <- result.try(
-    create_index(opensearch, recorded_index, "{}")
-    |> as_text,
-  )
-  use indexed <- result.try(
-    document.index(
-      opensearch,
-      recorded_index,
-      "1",
-      "{\"title\":\"Programming Gleam\"}",
-    )
-    |> as_text,
-  )
-  use fetched <- result.try(
-    send_request(opensearch, Get, "/" <> recorded_index <> "/_doc/1", "")
-    |> as_text,
-  )
-  use deleted <- result.try(
-    delete_index(opensearch, recorded_index)
-    |> as_text,
-  )
-  use outcome <- result.try(
-    parse(indexed, at(["result"], decode.string))
-    |> result.replace_error("Unexpected index answer: " <> indexed),
-  )
-  use title <- result.try(
-    parse(fetched, at(["_source", "title"], decode.string))
-    |> result.replace_error("Unexpected document: " <> fetched),
-  )
-  use acknowledged <- result.try(
-    parse(deleted, at(["acknowledged"], bool))
-    |> result.replace_error("Unexpected delete answer: " <> deleted),
-  )
-  Ok(#(outcome, title, acknowledged))
-}
 
 pub fn tests() -> TestSuite {
   describe("dream_opensearch/client", [
@@ -1041,13 +984,13 @@ pub fn tests() -> TestSuite {
         )
       }),
     ]),
-    group("to_error", [
-      it("maps InvalidUrl to Invalid", fn() {
+    group("sharing an error with the other Dream packages", [
+      it("treats a bad URL as invalid input", fn() {
         // Arrange
         let error = InvalidUrl("the URL has no host")
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1056,14 +999,14 @@ pub fn tests() -> TestSuite {
           "Invalid OpenSearch URL: the URL has no host",
           InvalidUrl("the URL has no host"),
         ))
-        |> or_fail_with("Should maps InvalidUrl to Invalid")
+        |> or_fail_with("Expected a bad URL to be invalid input")
       }),
-      it("maps Unavailable to Unavailable", fn() {
+      it("treats a server that cannot be reached as unavailable", fn() {
         // Arrange
         let error = Unavailable("Connection failed: Connection refused")
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1072,14 +1015,14 @@ pub fn tests() -> TestSuite {
           "OpenSearch is unavailable: Connection failed: Connection refused",
           Unavailable("Connection failed: Connection refused"),
         ))
-        |> or_fail_with("Should maps Unavailable to Unavailable")
+        |> or_fail_with("Expected an unreachable server to be unavailable")
       }),
-      it("maps TimedOut to Timeout", fn() {
+      it("treats an answer that comes too late as a timeout", fn() {
         // Arrange
         let error = TimedOut(timeout_ms: 30_000)
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1088,29 +1031,35 @@ pub fn tests() -> TestSuite {
           "OpenSearch sent no answer within 30000 ms",
           TimedOut(timeout_ms: 30_000),
         ))
-        |> or_fail_with("Should maps TimedOut to Timeout")
+        |> or_fail_with("Expected a late answer to be a timeout")
       }),
-      it("maps Rejected with status 404 to NotFound", fn() {
-        // Arrange
-        let error = Rejected(status: 404, body: "{\"found\":false}")
+      it(
+        "treats a missing document as missing and keeps the answer of the server",
+        fn() {
+          // Arrange
+          let error = Rejected(status: 404, body: "{\"found\":false}")
 
-        // Act
-        let result = to_error(error)
+          // Act
+          let result = opensearch_error_to_error(error)
 
-        // Assert
-        result
-        |> should
-        |> be_equal(NotFound(
-          "OpenSearch rejected the request with status 404: {\"found\":false}",
-        ))
-        |> or_fail_with("Should maps Rejected with status 404 to NotFound")
-      }),
-      it("maps Rejected with status 409 to Conflict", fn() {
+          // Assert
+          result
+          |> should
+          |> be_equal(NotFound(
+            "OpenSearch rejected the request with status 404: {\"found\":false}",
+            Rejected(status: 404, body: "{\"found\":false}"),
+          ))
+          |> or_fail_with(
+            "Expected a missing thing with the 404 answer as its cause",
+          )
+        },
+      ),
+      it("treats a version clash as a conflict", fn() {
         // Arrange
         let error = Rejected(status: 409, body: "{\"status\":409}")
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1119,14 +1068,14 @@ pub fn tests() -> TestSuite {
           "OpenSearch rejected the request with status 409: {\"status\":409}",
           Rejected(status: 409, body: "{\"status\":409}"),
         ))
-        |> or_fail_with("Should maps Rejected with status 409 to Conflict")
+        |> or_fail_with("Expected a version clash to be a conflict")
       }),
-      it("maps Rejected with status 400 to Failed", fn() {
+      it("treats another refusal as a failure", fn() {
         // Arrange
         let error = Rejected(status: 400, body: "{\"status\":400}")
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1135,14 +1084,14 @@ pub fn tests() -> TestSuite {
           "OpenSearch rejected the request with status 400: {\"status\":400}",
           Rejected(status: 400, body: "{\"status\":400}"),
         ))
-        |> or_fail_with("Should maps Rejected with status 400 to Failed")
+        |> or_fail_with("Expected another refusal to be a failure")
       }),
-      it("maps InvalidResponseBody to Failed", fn() {
+      it("treats an answer that is not UTF-8 as a failure", fn() {
         // Arrange
         let error = InvalidResponseBody(status: 200)
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1151,9 +1100,9 @@ pub fn tests() -> TestSuite {
           "The OpenSearch response body is not valid UTF-8 (status 200)",
           InvalidResponseBody(status: 200),
         ))
-        |> or_fail_with("Should maps InvalidResponseBody to Failed")
+        |> or_fail_with("Expected a body that is not UTF-8 to be a failure")
       }),
-      it("maps NoRecording to Failed", fn() {
+      it("treats a request with no recording as a failure", fn() {
         // Arrange
         let error =
           NoRecording(
@@ -1163,7 +1112,7 @@ pub fn tests() -> TestSuite {
           )
 
         // Act
-        let result = to_error(error)
+        let result = opensearch_error_to_error(error)
 
         // Assert
         result
@@ -1176,34 +1125,44 @@ pub fn tests() -> TestSuite {
             details: "No recording for GET http://localhost:9201/",
           ),
         ))
-        |> or_fail_with("Should maps NoRecording to Failed")
+        |> or_fail_with("Expected a missing recording to be a failure")
       }),
-      it("the doc snippet maps a missing document to NotFound", fn() {
-        // Arrange and act
-        let result = {
-          use os_client, index <- with_index("users")
-          use _ <- result.try(
-            create_index(os_client, index, "{}")
-            |> as_text,
-          )
-          // The index name varies, so put the name of the test in its place
-          case get_document(os_client, index, "9") {
-            Error(NotFound(message)) ->
-              Ok(Error(replace(message, index, "users")))
-            other -> Ok(Ok(inspect(other)))
+      it(
+        "reports a missing document from a real server with the answer as its cause",
+        fn() {
+          // Arrange and act
+          let result = {
+            use os_client, index <- with_index("users")
+            use _ <- result.try(
+              create_index(os_client, index, "{}")
+              |> as_text,
+            )
+            // The index name varies, so put the name of the test in its place
+            case get_document(os_client, index, "9") {
+              Error(NotFound(cause: Rejected(status:, body:), ..)) ->
+                Ok(
+                  Error(Rejected(status:, body: replace(body, index, "users"))),
+                )
+              other -> Ok(Ok(inspect(other)))
+            }
           }
-        }
 
-        // Assert
-        result
-        |> should
-        |> be_equal(
-          Ok(Error(
-            "OpenSearch rejected the request with status 404: {\"_index\":\"users\",\"_id\":\"9\",\"found\":false}",
-          )),
-        )
-        |> or_fail_with("Should map the 404 of a missing document to NotFound")
-      }),
+          // Assert
+          result
+          |> should
+          |> be_equal(
+            Ok(
+              Error(Rejected(
+                status: 404,
+                body: "{\"_index\":\"users\",\"_id\":\"9\",\"found\":false}",
+              )),
+            ),
+          )
+          |> or_fail_with(
+            "Expected a missing thing with the 404 answer as its cause",
+          )
+        },
+      ),
     ]),
   ])
 }

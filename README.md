@@ -60,7 +60,7 @@ Every failure is a value you match on. [Read more](https://github.com/TrustBound
 | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | 🚦 **Typed errors**              | `Rejected`, `Unavailable`, `TimedOut`, `InvalidUrl` and more                                             |
 | 🔐 **Logs without the password** | The user name and password of the URL stay out of what you log                                           |
-| 🧩 **Shared errors**            | `client.to_error` maps an `OpenSearchError` to `dream_errors.Error`, the error type of the Dream packages |
+| 🧩 **Shared errors**            | `client.opensearch_error_to_error` maps an `OpenSearchError` to `dream_errors.Error`, the error type of the Dream packages |
 | ⏱️ **Your own client settings**   | Build the client from a `dream_http_client` request for a timeout, a recorder or a certificate authority |
 
 ## A Quick Example

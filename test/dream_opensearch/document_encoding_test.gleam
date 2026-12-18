@@ -6,27 +6,11 @@
 //// The one-shot server in `opensearch_test_server` records the request
 //// target exactly as it arrives on the wire.
 
-import dream_opensearch/client.{type Client}
 import dream_opensearch/document
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
-import gleam/result
-import opensearch_cluster
-import opensearch_test_server.{type TestServer, Respond}
-
-fn serve() -> #(TestServer, Client) {
-  let server = opensearch_test_server.start(Respond(200, "{}"))
-  #(
-    server,
-    opensearch_cluster.client_for(opensearch_test_server.base_url(server)),
-  )
-}
-
-fn request_line(server: TestServer) -> Result(#(String, String), Nil) {
-  opensearch_test_server.await_request(server)
-  |> result.map(opensearch_test_server.request_line)
-}
+import fixtures/document_encoding_fixture.{request_line, serve}
 
 pub fn tests() -> TestSuite {
   describe("dream_opensearch/document: path encoding", [

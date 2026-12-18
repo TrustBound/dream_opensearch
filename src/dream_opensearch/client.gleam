@@ -408,18 +408,20 @@ pub fn describe_error(error: OpenSearchError) -> String {
 /// - `InvalidUrl`: `Invalid`
 /// - `Unavailable`: `Unavailable`
 /// - `TimedOut`: `Timeout`
-/// - `Rejected` with status 404: `NotFound`. `NotFound` has no cause, so
-///   the message holds the status and the body.
+/// - `Rejected` with status 404: `NotFound`. The body of the cause tells a
+///   missing document from a missing index.
 /// - `Rejected` with status 409: `Conflict`
 /// - `Rejected` with another status, `InvalidResponseBody` and
 ///   `NoRecording`: `Failed`
 ///
 /// ## Example
 ///
-/// ### Read a document with the shared error <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_to_error.gleam#L5-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Read a document with the shared error <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_to_error.gleam#L3-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-///   type Client, type OpenSearchError, send_request, to_error,
+/// import dream_errors.{type Error}
+/// import dream_opensearch/client.{
+///   type Client, type OpenSearchError, opensearch_error_to_error, send_request,
 /// }
 /// import gleam/http.{Get}
 /// import gleam/result.{map_error}
@@ -430,16 +432,18 @@ pub fn describe_error(error: OpenSearchError) -> String {
 ///   id: String,
 /// ) -> Result(String, Error(OpenSearchError)) {
 ///   send_request(opensearch, Get, "/" <> index <> "/_doc/" <> id, "")
-///   |> map_error(to_error)
+///   |> map_error(opensearch_error_to_error)
 /// }
 /// ```
-pub fn to_error(error: OpenSearchError) -> Error(OpenSearchError) {
+pub fn opensearch_error_to_error(
+  error: OpenSearchError,
+) -> Error(OpenSearchError) {
   let message = describe_error(error)
   case error {
     InvalidUrl(..) -> Invalid(message, error)
     Unavailable(..) -> dream_errors.Unavailable(message, error)
     TimedOut(..) -> Timeout(message, error)
-    Rejected(status: 404, ..) -> NotFound(message)
+    Rejected(status: 404, ..) -> NotFound(message, error)
     Rejected(status: 409, ..) -> Conflict(message, error)
     Rejected(..) | InvalidResponseBody(..) | NoRecording(..) ->
       Failed(message, error)
