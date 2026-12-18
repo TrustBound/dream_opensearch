@@ -8,6 +8,7 @@
 
 packages = [
   { name = "cowlib", version = "2.22.0", build_tools = ["make", "rebar3"], requirements = [], otp_app = "cowlib", source = "hex", outer_checksum = "B1EA5995D8F1AB5086AE7AFE710C2075C7872C7E1ACAF45DD0DB7595E900C0FC" },
+  { name = "dream_errors", version = "2.0.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], source = "git", repo = "https://github.com/TrustBound/dream_errors.git", commit = "266ccad6bd91d1bf12e14d8d2bf86d569c70db75" },
   { name = "dream_http_client", version = "6.0.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gleam_yielder", "gun", "simplifile"], otp_app = "dream_http_client", source = "hex", outer_checksum = "8FF821D4FDB04C8C8AC975B96D027522F4F9E5034DC86BF461BA81A0391A2166" },
   { name = "dream_snippets", version = "1.0.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "simplifile", "tom"], otp_app = "dream_snippets", source = "hex", outer_checksum = "77912484128E2B5791115E920FA651B78D0D7139A0BD9C222EECD1CC8372EDFC" },
   { name = "dream_test", version = "3.0.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_otp", "gleam_regexp", "gleam_stdlib"], otp_app = "dream_test", source = "hex", outer_checksum = "879355A0F8180EE7160F672C1F9E6672ED38E5001D6C0125BEA8E4B95C3AFF4B" },
@@ -27,6 +28,7 @@ packages = [
 ]
 
 [requirements]
+dream_errors = { git = "https://github.com/TrustBound/dream_errors.git", ref = "266ccad6bd91d1bf12e14d8d2bf86d569c70db75" }
 dream_http_client = { version = ">= 6.0.0 and < 7.0.0" }
 dream_snippets = { version = ">= 1.0.0 and < 2.0.0" }
 dream_test = { version = ">= 3.0.0 and < 4.0.0" }
