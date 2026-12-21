@@ -12,14 +12,14 @@
 import dream_errors.{Failed}
 import dream_opensearch/client.{
   InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut, Unavailable,
-  describe_error, new, send_request,
+  format_error, new, run_request,
 }
 import dream_opensearch/document.{create_index, search}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
 import fixtures/guide_handling_errors_fixture.{
-  client_for, is_missing_index_on_read, labelled, search_books,
+  client_for, labelled, load_missing_index_flag, search_books,
 }
 import fixtures/guide_output.{file, lines, stable_file, stable_json}
 import fixtures/guide_responses.{bad_gateway_page, cluster_not_ready}
@@ -124,7 +124,7 @@ pub fn tests() -> TestSuite {
         let opensearch = opensearch_cluster.client_for(base_url(server))
 
         // Act
-        let indexed = document.index(opensearch, "books", "1", "{}")
+        let indexed = document.index("books", "1", "{}", opensearch)
 
         // Assert
         [server, server]
@@ -192,13 +192,7 @@ pub fn tests() -> TestSuite {
         // Act
         let searched = {
           use opensearch, index <- with_index("books")
-          case search(opensearch, index, "{}") {
-            Ok(body) -> Error("Expected a 404, got: " <> body)
-            // The index name varies, so put the name of the guide in its place
-            Error(Rejected(status: 404, body:)) ->
-              stable_json(replace(body, index, "books"), [])
-            Error(error) -> Error(describe_error(error))
-          }
+          get_search_failure(index, opensearch)
         }
 
         // Assert
@@ -222,7 +216,7 @@ pub fn tests() -> TestSuite {
         // Act
         let checked = {
           use opensearch, index <- with_index("books")
-          Ok(send_request(opensearch, Head, "/" <> index, ""))
+          Ok(run_request(Head, "/" <> index, "", opensearch))
         }
 
         // Assert
@@ -244,20 +238,19 @@ pub fn tests() -> TestSuite {
     ]),
     group("step 2: telling a missing index from a missing document", [
       it("tells a missing index from a missing document", fn() {
-        // Arrange
+        // Act
         let found = {
           use opensearch, existing, missing <- with_two_indexes("users")
           use _ <- try(
-            create_index(opensearch, existing, "{}")
+            create_index(existing, "{}", opensearch)
             |> map_error(inspect),
           )
 
-          // Act
-          use document_missing <- try(is_missing_index_on_read(
-            opensearch,
+          use document_missing <- try(load_missing_index_flag(
             existing,
+            opensearch,
           ))
-          use index_missing <- try(is_missing_index_on_read(opensearch, missing))
+          use index_missing <- try(load_missing_index_flag(missing, opensearch))
           Ok([document_missing, index_missing])
         }
 
@@ -293,7 +286,7 @@ pub fn tests() -> TestSuite {
         // Act
         let details = {
           use opensearch, index <- with_index("books")
-          search(opensearch, index, "{}")
+          search(index, "{}", opensearch)
           // The index name varies, so put the name of the guide in its place
           |> rejected_body
           |> map_error(replace(_, index, "books"))
@@ -382,15 +375,15 @@ pub fn tests() -> TestSuite {
 
         let refused =
           search(
-            opensearch_cluster.client_for(unreachable_base_url()),
             "books",
             "{}",
+            opensearch_cluster.client_for(unreachable_base_url()),
           )
 
         // Act
         let line =
           refused
-          |> map_error(failure_line(opensearch, _))
+          |> map_error(failure_line(_, opensearch))
           |> map_error(lines)
 
         // Assert
@@ -414,4 +407,14 @@ pub fn tests() -> TestSuite {
       }),
     ]),
   ])
+}
+
+fn get_search_failure(index, opensearch) {
+  case search(index, "{}", opensearch) {
+    Ok(body) -> Error("Expected a 404, got: " <> body)
+    // The index name varies, so put the name of the guide in its place
+    Error(Rejected(status: 404, body:)) ->
+      stable_json(replace(body, index, "books"), [])
+    Error(error) -> Error(format_error(error))
+  }
 }

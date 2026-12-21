@@ -41,19 +41,19 @@ pub fn books_index_body() -> String {
 
 /// Creates the index `index_name` for books.
 pub fn create_books_index(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  create_index(opensearch, index_name, books_index_body())
+  create_index(index_name, books_index_body(), opensearch)
   |> replace(Nil)
 }
 
 /// Creates the index `index_name` for books, unless it already exists.
 pub fn ensure_books_index(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  create_books_index(opensearch, index_name)
+  create_books_index(index_name, opensearch)
   |> try_recover(accept_existing)
 }
 
@@ -72,8 +72,12 @@ fn accept_existing_body(
   error: OpenSearchError,
   body: String,
 ) -> Result(Nil, OpenSearchError) {
-  case parse(body, at(["error", "type"], decode.string)) {
-    Ok("resource_already_exists_exception") -> Ok(Nil)
-    _ -> Error(error)
+  // Keep the complete server rejection unless its body proves success.
+  case
+    parse(body, at(["error", "type"], decode.string))
+    == Ok("resource_already_exists_exception")
+  {
+    True -> Ok(Nil)
+    False -> Error(error)
   }
 }

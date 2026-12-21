@@ -5,8 +5,8 @@ import dream_opensearch/document.{create_index}
 import gleam/json.{object, string, to_string}
 
 pub fn create_users_index(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let mapping =
     object([
@@ -23,5 +23,5 @@ pub fn create_users_index(
         ]),
       ),
     ])
-  create_index(opensearch, index, to_string(mapping))
+  create_index(index, to_string(mapping), opensearch)
 }

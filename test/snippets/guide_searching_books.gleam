@@ -3,7 +3,7 @@
 //// Searches an index of books with the query builders and reads the hits
 //// into Gleam values.
 
-import dream_opensearch/client.{type Client, describe_error}
+import dream_opensearch/client.{type Client, format_error}
 import dream_opensearch/document.{search}
 import dream_opensearch/query.{match, range, term}
 import gleam/dynamic/decode.{
@@ -24,13 +24,13 @@ pub type SearchResult {
 
 /// Sends `query_json` to `index` and reads the hits.
 pub fn search_books(
-  opensearch: Client,
   index: String,
   query_json: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
   use body <- try(
-    search(opensearch, index, query_json)
-    |> map_error(describe_error),
+    search(index, query_json, opensearch)
+    |> map_error(format_error),
   )
   search_result_from_response(body)
 }
@@ -45,31 +45,31 @@ pub fn search_result_from_response(
 
 /// Full-text search in the titles.
 pub fn books_about(
-  opensearch: Client,
   index: String,
   words: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  search_books(opensearch, index, match("title", words))
+  search_books(index, match("title", words), opensearch)
 }
 
 /// The books of one author, spelled exactly as stored.
 pub fn books_by(
-  opensearch: Client,
   index: String,
   author: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  search_books(opensearch, index, term("author", author))
+  search_books(index, term("author", author), opensearch)
 }
 
 /// The books published from `first_year` to `last_year`, both included.
 pub fn books_published_between(
-  opensearch: Client,
   index: String,
   first_year: Int,
   last_year: Int,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
   let years = range("year", to_string(first_year), to_string(last_year))
-  search_books(opensearch, index, years)
+  search_books(index, years, opensearch)
 }
 
 fn search_result_decoder() -> Decoder(SearchResult) {

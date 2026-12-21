@@ -8,7 +8,7 @@ import fixtures/opensearch_test_server.{Respond, base_url, start}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{at, int}
 import gleam/json.{parse}
-import gleam/result.{replace_error, try}
+import gleam/result.{map, replace_error, try, unwrap}
 import gleam/string
 import snippets/guide_managing_indexes_create.{create_books_index}
 import snippets/guide_managing_indexes_maintain.{refresh_index}
@@ -22,33 +22,33 @@ pub fn client_for_body(body: String) -> Client {
 }
 
 pub fn load_two_books(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, String) {
   let action = fn(id) {
     "{\"index\":{\"_index\":\"" <> index <> "\",\"_id\":\"" <> id <> "\"}}\n"
   }
   bulk(
-    opensearch,
     action("1")
       <> "{\"title\":\"Programming Gleam\",\"author\":\"Jo Lee\",\"year\":2024,\"in_stock\":true}\n"
       <> action("2")
       <> "{\"title\":\"Gleam for Erlang Developers\",\"author\":\"Sam Park\",\"year\":2022,\"in_stock\":false}\n",
+    opensearch,
   )
   |> result.replace(Nil)
   |> as_text
 }
 
 pub fn create_and_load(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, String) {
   use Nil <- try(
-    create_books_index(opensearch, index)
+    create_books_index(index, opensearch)
     |> as_text,
   )
-  use Nil <- try(load_two_books(opensearch, index))
-  refresh_index(opensearch, index)
+  use Nil <- try(load_two_books(index, opensearch))
+  refresh_index(index, opensearch)
   |> as_text
 }
 
@@ -75,8 +75,9 @@ pub fn stable_file(name: String) -> Result(Dynamic, String) {
 /// `body` with its index UUID, which changes from run to run, written as
 /// `<index UUID>`. A body with no `error.index_uuid` stays as it is.
 fn without_index_uuid(body: String) -> String {
-  case parse(body, at(["error", "index_uuid"], decode.string)) {
-    Ok(uuid) -> string.replace(body, uuid, "<index UUID>")
-    Error(_) -> body
-  }
+  // Only redact a known UUID. Return all original bytes for any other
+  // response so the JSON assertion still diagnoses a malformed body.
+  parse(body, at(["error", "index_uuid"], decode.string))
+  |> map(string.replace(body, _, "<index UUID>"))
+  |> unwrap(body)
 }

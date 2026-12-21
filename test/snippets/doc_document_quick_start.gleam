@@ -9,13 +9,13 @@ pub fn create_client() -> Result(Client, OpenSearchError) {
 }
 
 pub fn index_alice(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let user =
     object([
       #("name", string("Alice")),
       #("email", string("alice@example.com")),
     ])
-  document.index(opensearch, index, "123", to_string(user))
+  document.index(index, "123", to_string(user), opensearch)
 }

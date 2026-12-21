@@ -11,9 +11,7 @@
 //// of `copy_index` is checked on the local test server too, because a
 //// cluster does not report the requests it got.
 
-import dream_opensearch/client.{
-  Rejected, Unavailable, describe_error, send_request,
-}
+import dream_opensearch/client.{Rejected, Unavailable, format_error, run_request}
 import dream_opensearch/document.{create_index, delete_index, search}
 import dream_opensearch/query.{term}
 import dream_test/matchers.{be_equal, or_fail_with, should}
@@ -58,7 +56,7 @@ pub fn tests() -> TestSuite {
         let created = {
           use opensearch, index <- with_index("books")
           use body <- try(
-            create_index(opensearch, index, books_index_body())
+            create_index(index, books_index_body(), opensearch)
             |> as_text,
           )
           stable_body(body, index)
@@ -75,14 +73,10 @@ pub fn tests() -> TestSuite {
         let created = {
           use opensearch, index <- with_index("books")
           use Nil <- try(
-            create_books_index(opensearch, index)
+            create_books_index(index, opensearch)
             |> as_text,
           )
-          case create_books_index(opensearch, index) {
-            Ok(Nil) -> Error("Expected a 400 for an index that exists")
-            Error(Rejected(body:, ..)) -> stable_body(body, index)
-            Error(error) -> Error(describe_error(error))
-          }
+          get_create_failure(index, opensearch)
         }
 
         // Assert
@@ -96,14 +90,14 @@ pub fn tests() -> TestSuite {
         let indexed = {
           use opensearch, index <- with_index("books")
           use Nil <- try(
-            create_books_index(opensearch, index)
+            create_books_index(index, opensearch)
             |> as_text,
           )
           document.index(
-            opensearch,
             index,
             "1",
             "{\"title\":\"Programming Gleam\",\"auhtor\":\"Jo Lee\"}",
+            opensearch,
           )
           |> map_error(error_type_and_status)
           |> Ok
@@ -121,8 +115,8 @@ pub fn tests() -> TestSuite {
         // Act
         let ensured = {
           use opensearch, index <- with_index("books")
-          let first = ensure_books_index(opensearch, index)
-          let second = ensure_books_index(opensearch, index)
+          let first = ensure_books_index(index, opensearch)
+          let second = ensure_books_index(index, opensearch)
           Ok(#(first, second))
         }
 
@@ -134,7 +128,7 @@ pub fn tests() -> TestSuite {
       }),
       it("ensure_books_index keeps the error of an upper-case name", fn() {
         // Act
-        let ensured = ensure_books_index(opensearch_cluster.client(), "Books")
+        let ensured = ensure_books_index("Books", opensearch_cluster.client())
 
         // Assert
         ensured
@@ -151,10 +145,10 @@ pub fn tests() -> TestSuite {
         let exists = {
           use opensearch, index <- with_index("books")
           use Nil <- try(
-            create_books_index(opensearch, index)
+            create_books_index(index, opensearch)
             |> as_text,
           )
-          guide_managing_indexes_maintain.index_exists(opensearch, index)
+          guide_managing_indexes_maintain.index_exists(index, opensearch)
           |> as_text
         }
 
@@ -168,7 +162,7 @@ pub fn tests() -> TestSuite {
         // Act
         let exists = {
           use opensearch, index <- with_index("books")
-          guide_managing_indexes_maintain.index_exists(opensearch, index)
+          guide_managing_indexes_maintain.index_exists(index, opensearch)
           |> as_text
         }
 
@@ -184,7 +178,7 @@ pub fn tests() -> TestSuite {
 
         // Act
         let exists =
-          guide_managing_indexes_maintain.index_exists(opensearch, "books")
+          guide_managing_indexes_maintain.index_exists("books", opensearch)
 
         // Assert
         exists
@@ -197,7 +191,7 @@ pub fn tests() -> TestSuite {
         let assert Ok(opensearch) = secured_client("admin", "not-the-password")
 
         // Act
-        let checked = send_request(opensearch, Head, "/books", "")
+        let checked = run_request(Head, "/books", "", opensearch)
 
         // Assert
         checked
@@ -209,8 +203,8 @@ pub fn tests() -> TestSuite {
         // Act
         let exists =
           guide_managing_indexes_maintain.index_exists(
-            client_for("http://127.0.0.1:1"),
             "books",
+            client_for("http://127.0.0.1:1"),
           )
 
         // Assert
@@ -223,8 +217,8 @@ pub fn tests() -> TestSuite {
         // Act
         let counted = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(create_and_load(opensearch, index))
-          count_documents(opensearch, index)
+          use Nil <- try(create_and_load(index, opensearch))
+          count_documents(index, opensearch)
         }
 
         // Assert
@@ -235,7 +229,7 @@ pub fn tests() -> TestSuite {
       }),
       it("count_documents names a body it cannot read", fn() {
         // Act
-        let counted = count_documents(client_for_body(refreshed), "books")
+        let counted = count_documents("books", client_for_body(refreshed))
 
         // Assert
         counted
@@ -249,17 +243,17 @@ pub fn tests() -> TestSuite {
         // Act
         let copied = {
           use opensearch, source, destination <- with_two_indexes("books")
-          use Nil <- try(create_and_load(opensearch, source))
+          use Nil <- try(create_and_load(source, opensearch))
           use Nil <- try(
-            create_books_index(opensearch, destination)
+            create_books_index(destination, opensearch)
             |> as_text,
           )
-          use created <- try(copy_index(opensearch, source, destination))
+          use created <- try(copy_index(source, destination, opensearch))
           use Nil <- try(
-            refresh_index(opensearch, destination)
+            refresh_index(destination, opensearch)
             |> as_text,
           )
-          use counted <- try(count_documents(opensearch, destination))
+          use counted <- try(count_documents(destination, opensearch))
           Ok(#(created, counted))
         }
 
@@ -276,7 +270,7 @@ pub fn tests() -> TestSuite {
         let opensearch = client_for(base_url(server))
 
         // Act
-        let _copied = copy_index(opensearch, "books_v1", "books_v2")
+        let _copied = copy_index("books_v1", "books_v2", opensearch)
         let sent = {
           use request <- map(await_request(server))
           guide_output.request(request.method, request.target, request.body)
@@ -292,14 +286,13 @@ pub fn tests() -> TestSuite {
         // Act
         let answer = {
           use opensearch, source, destination <- with_two_indexes("books")
-          use Nil <- try(create_and_load(opensearch, source))
+          use Nil <- try(create_and_load(source, opensearch))
           use Nil <- try(
-            create_books_index(opensearch, destination)
+            create_books_index(destination, opensearch)
             |> as_text,
           )
           use body <- try(
-            send_request(
-              opensearch,
+            run_request(
               Post,
               "/_reindex",
               "{\"source\":{\"index\":\""
@@ -307,6 +300,7 @@ pub fn tests() -> TestSuite {
                 <> "\"},\"dest\":{\"index\":\""
                 <> destination
                 <> "\"}}",
+              opensearch,
             )
             |> as_text,
           )
@@ -323,7 +317,7 @@ pub fn tests() -> TestSuite {
         // Act
         let copied = {
           use opensearch, source, destination <- with_two_indexes("books")
-          copy_index(opensearch, source, destination)
+          copy_index(source, destination, opensearch)
           |> map_error(described_type_and_status)
           |> Ok
         }
@@ -337,7 +331,7 @@ pub fn tests() -> TestSuite {
       it("copy_index names a body it cannot read", fn() {
         // Act
         let copied =
-          copy_index(client_for_body(refreshed), "books_v1", "books_v2")
+          copy_index("books_v1", "books_v2", client_for_body(refreshed))
 
         // Assert
         copied
@@ -350,14 +344,14 @@ pub fn tests() -> TestSuite {
         let changed = {
           use opensearch, index <- with_index("books")
           use Nil <- try(
-            create_books_index(opensearch, index)
+            create_books_index(index, opensearch)
             |> as_text,
           )
-          send_request(
-            opensearch,
+          run_request(
             Put,
             "/" <> index <> "/_mapping",
             "{\"properties\":{\"author\":{\"type\":\"text\"}}}",
+            opensearch,
           )
           |> map_error(error_type_and_status)
           |> Ok
@@ -373,13 +367,13 @@ pub fn tests() -> TestSuite {
         // Act
         let total = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(load_two_books(opensearch, index))
+          use Nil <- try(load_two_books(index, opensearch))
           use Nil <- try(
-            refresh_index(opensearch, index)
+            refresh_index(index, opensearch)
             |> as_text,
           )
           use body <- try(
-            search(opensearch, index, term("author", "Jo Lee"))
+            search(index, term("author", "Jo Lee"), opensearch)
             |> as_text,
           )
           hit_total(body)
@@ -398,13 +392,13 @@ pub fn tests() -> TestSuite {
         let deleted = {
           use opensearch, index <- with_index("books")
           use Nil <- try(
-            create_books_index(opensearch, index)
+            create_books_index(index, opensearch)
             |> as_text,
           )
-          let first = delete_index_if_present(opensearch, index)
-          let second = delete_index_if_present(opensearch, index)
+          let first = delete_index_if_present(index, opensearch)
+          let second = delete_index_if_present(index, opensearch)
           use exists <- try(
-            guide_managing_indexes_maintain.index_exists(opensearch, index)
+            guide_managing_indexes_maintain.index_exists(index, opensearch)
             |> as_text,
           )
           Ok(#(first, second, exists))
@@ -420,28 +414,28 @@ pub fn tests() -> TestSuite {
         // Act
         let deleted = {
           use admin <- try(secured_admin_client())
-          use index <- with_index_on(admin, "books")
+          use index <- with_index_on("books", admin)
           let user = index_name("reader")
           let user_path = "/_plugins/_security/api/internalusers/" <> user
           use _ <- try(
-            send_request(
-              admin,
+            run_request(
               Put,
               user_path,
               "{\"password\":\"Reader-Pa55word!\",\"backend_roles\":[]}",
+              admin,
             )
             |> as_text,
           )
           use Nil <- try(
-            create_books_index(admin, index)
+            create_books_index(index, admin)
             |> as_text,
           )
           use reader <- try(secured_client(user, "Reader-Pa55word!"))
           let outcome =
-            delete_index_if_present(reader, index)
+            delete_index_if_present(index, reader)
             |> map_error(error_type_and_status)
           use _ <- try(
-            send_request(admin, Delete, user_path, "")
+            run_request(Delete, user_path, "", admin)
             |> as_text,
           )
           Ok(outcome)
@@ -460,29 +454,29 @@ pub fn tests() -> TestSuite {
           let copy = index <> "_copy"
           let outcome = {
             use Nil <- try(
-              create_books_index(opensearch, index)
+              create_books_index(index, opensearch)
               |> as_text,
             )
             use Nil <- try(
-              create_books_index(opensearch, copy)
+              create_books_index(copy, opensearch)
               |> as_text,
             )
             use _ <- try(
-              delete_index(opensearch, index <> "*")
+              delete_index(index <> "*", opensearch)
               |> as_text,
             )
             use index_exists <- try(
-              guide_managing_indexes_maintain.index_exists(opensearch, index)
+              guide_managing_indexes_maintain.index_exists(index, opensearch)
               |> as_text,
             )
             use copy_exists <- try(
-              guide_managing_indexes_maintain.index_exists(opensearch, copy)
+              guide_managing_indexes_maintain.index_exists(copy, opensearch)
               |> as_text,
             )
             Ok(#(index_exists, copy_exists))
           }
           use Nil <- try(
-            delete_index_if_present(opensearch, copy)
+            delete_index_if_present(copy, opensearch)
             |> as_text,
           )
           outcome
@@ -496,4 +490,12 @@ pub fn tests() -> TestSuite {
       }),
     ]),
   ])
+}
+
+fn get_create_failure(index, opensearch) {
+  case create_books_index(index, opensearch) {
+    Ok(Nil) -> Error("Expected a 400 for an index that exists")
+    Error(Rejected(body:, ..)) -> stable_body(body, index)
+    Error(error) -> Error(format_error(error))
+  }
 }

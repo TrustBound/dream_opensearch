@@ -1,7 +1,7 @@
 //// Fixtures of the tests in `dream_opensearch/client_test.gleam`.
 
 import dream_http_client/client.{type ClientRequest, host, new, scheme} as http_client
-import dream_opensearch/client.{type Client, send_request}
+import dream_opensearch/client.{type Client, run_request}
 import dream_opensearch/document.{create_index, delete_index, index}
 import fixtures/opensearch_cluster.{as_text}
 import fixtures/opensearch_test_server.{type TestServer}
@@ -34,19 +34,19 @@ pub fn recorded_round_trip(
   opensearch: Client,
 ) -> Result(#(String, String, Bool), String) {
   use _ <- try(
-    create_index(opensearch, recorded_index, "{}")
+    create_index(recorded_index, "{}", opensearch)
     |> as_text,
   )
   use indexed <- try(
-    index(opensearch, recorded_index, "1", "{\"title\":\"Programming Gleam\"}")
+    index(recorded_index, "1", "{\"title\":\"Programming Gleam\"}", opensearch)
     |> as_text,
   )
   use fetched <- try(
-    send_request(opensearch, Get, "/" <> recorded_index <> "/_doc/1", "")
+    run_request(Get, "/" <> recorded_index <> "/_doc/1", "", opensearch)
     |> as_text,
   )
   use deleted <- try(
-    delete_index(opensearch, recorded_index)
+    delete_index(recorded_index, opensearch)
     |> as_text,
   )
   use outcome <- try(

@@ -1,6 +1,6 @@
 //// Fixtures of the tests in `dream_opensearch/document_encoding_cluster_test.gleam`.
 
-import dream_opensearch/client.{type Client, Rejected, describe_error}
+import dream_opensearch/client.{type Client, Rejected, format_error}
 import dream_opensearch/document.{create_index, delete, search}
 import fixtures/opensearch_cluster.{as_text, refresh, with_index}
 import gleam/dynamic/decode.{at, list, subfield, success}
@@ -24,31 +24,31 @@ pub type RoundTrip {
 pub fn round_trip(id: String) -> Result(RoundTrip, String) {
   use opensearch, index <- with_index("ids")
   use _ <- try(
-    document.index(opensearch, index, "a", "{\"n\":1}")
+    document.index(index, "a", "{\"n\":1}", opensearch)
     |> as_text,
   )
   use _ <- try(
-    document.index(opensearch, index, id, "{\"n\":2}")
+    document.index(index, id, "{\"n\":2}", opensearch)
     |> as_text,
   )
-  use Nil <- try(refresh(opensearch, index))
-  use found_ids <- try(search_ids(opensearch, index, ids_query(id)))
-  use deleted_body <- try(delete(opensearch, index, id) |> as_text)
+  use Nil <- try(refresh(index, opensearch))
+  use found_ids <- try(search_ids(index, ids_query(id), opensearch))
+  use deleted_body <- try(delete(index, id, opensearch) |> as_text)
   use deleted <- try(delete_result(deleted_body))
-  use Nil <- try(refresh(opensearch, index))
+  use Nil <- try(refresh(index, opensearch))
   use left_ids <- try(search_ids(
-    opensearch,
     index,
     "{\"query\":{\"match_all\":{}}}",
+    opensearch,
   ))
   Ok(RoundTrip(found_ids:, deleted:, left_ids:))
 }
 
 pub fn create_refused_index(name: String) -> Result(#(String, String), String) {
-  case create_index(opensearch_cluster.client(), name, "{}") {
+  case create_index(name, "{}", opensearch_cluster.client()) {
     Ok(body) -> Error("OpenSearch created the index: " <> body)
     Error(Rejected(body:, ..)) -> error_type_and_reason(body)
-    Error(error) -> Error(describe_error(error))
+    Error(error) -> Error(format_error(error))
   }
 }
 
@@ -58,11 +58,11 @@ fn hit_ids(body: String) -> Result(List(String), String) {
 }
 
 fn search_ids(
-  opensearch: Client,
   index: String,
   query_json: String,
+  opensearch: Client,
 ) -> Result(List(String), String) {
-  use body <- try(search(opensearch, index, query_json) |> as_text)
+  use body <- try(search(index, query_json, opensearch) |> as_text)
   hit_ids(body)
 }
 

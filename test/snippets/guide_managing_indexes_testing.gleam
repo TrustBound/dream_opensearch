@@ -33,7 +33,7 @@ pub fn tests() -> TestSuite {
       let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let created = ensure_books_index(opensearch, "books")
+      let created = ensure_books_index("books", opensearch)
 
       // Assert
       created

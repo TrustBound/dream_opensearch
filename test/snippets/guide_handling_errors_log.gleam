@@ -5,7 +5,7 @@
 
 import dream_http_client/client.{get_host, get_port, get_scheme} as _
 import dream_opensearch/client.{
-  type Client, type OpenSearchError, base_request, describe_error,
+  type Client, type OpenSearchError, base_request, format_error,
 }
 import gleam/http.{scheme_to_string}
 import gleam/int.{to_string}
@@ -22,9 +22,9 @@ pub fn address(opensearch: Client) -> String {
   scheme_to_string(get_scheme(base)) <> "://" <> get_host(base) <> port
 }
 
-pub fn failure_line(opensearch: Client, error: OpenSearchError) -> String {
+pub fn failure_line(error: OpenSearchError, opensearch: Client) -> String {
   "OpenSearch request to "
   <> address(opensearch)
   <> " failed: "
-  <> describe_error(error)
+  <> format_error(error)
 }

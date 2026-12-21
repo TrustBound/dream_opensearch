@@ -6,9 +6,9 @@ import dream_opensearch/query.{match}
 
 // Search for users with "Alice" in the name field
 pub fn search_users_named_alice(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let name_query = match("name", "Alice")
-  search(opensearch, index, name_query)
+  search(index, name_query, opensearch)
 }

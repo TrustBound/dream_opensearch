@@ -43,7 +43,7 @@ You also need a cluster. The examples use a cluster on `http://localhost:9200`, 
 
 The quickest cluster for development is OpenSearch in Docker. This is the service that the tests of dream_opensearch run against, from the `docker-compose.yml` of the package:
 
-### The OpenSearch service of the tests <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/docker-compose.yml#L16-L33"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The OpenSearch service of the tests <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/docker-compose.yml#L16-L33"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```yaml
 services:
@@ -68,7 +68,7 @@ services:
 
 Put it in a `docker-compose.yml` file and start it. `--wait` returns when the health check passes, which took about 15 seconds on our machine:
 
-### Start the cluster <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/scripts/search-up.sh#L9"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Start the cluster <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/scripts/search-up.sh#L9"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```sh
 docker compose up -d --wait opensearch
@@ -82,38 +82,38 @@ Every example in this guide is tested against OpenSearch 2.19.1, in this Docker 
 
 Here is the smallest useful program. It creates a client, then indexes, searches for and deletes one user:
 
-### Index, search and delete a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/readme_quick_start.gleam#L5-L34"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Index, search and delete a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/readme_quick_start.gleam#L5-L34"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{type Client, type OpenSearchError}
-import dream_opensearch/document
-import dream_opensearch/query
-import gleam/json
+import dream_opensearch/client.{type Client, type OpenSearchError, new}
+import dream_opensearch/document.{delete, index, search}
+import dream_opensearch/query.{match}
+import gleam/json.{object, string, to_string}
 
 // Create client
 pub fn create_client() -> Result(Client, OpenSearchError) {
-  client.new("http://localhost:9200")
+  new("http://localhost:9200")
 }
 
 // Index a document
 pub fn index_alice(opensearch: Client) -> Result(String, OpenSearchError) {
   let user =
-    json.object([
-      #("name", json.string("Alice")),
-      #("email", json.string("alice@example.com")),
+    object([
+      #("name", string("Alice")),
+      #("email", string("alice@example.com")),
     ])
-  document.index(opensearch, "users", "123", json.to_string(user))
+  index("users", "123", to_string(user), opensearch)
 }
 
 // Search documents
 pub fn search_for_alice(opensearch: Client) -> Result(String, OpenSearchError) {
-  let search_query = query.match("name", "Alice")
-  document.search(opensearch, "users", search_query)
+  let search_query = match("name", "Alice")
+  search("users", search_query, opensearch)
 }
 
 // Delete document
 pub fn delete_alice(opensearch: Client) -> Result(String, OpenSearchError) {
-  document.delete(opensearch, "users", "123")
+  delete("users", "123", opensearch)
 }
 ```
 
@@ -123,17 +123,19 @@ Every document function takes a JSON string and returns `Result(String, OpenSear
 
 A `Client` holds the base request of your cluster: the scheme, the host, the port and the headers that each request starts from. `client.new` reads the base URL one time and returns `Error(InvalidUrl(reason))` when it cannot use it. It does not connect. So you can create the client once when your program starts, and pass it to each function that needs it.
 
-### Create a client for a local and a secured cluster <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_connect.gleam#L5-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Create a client for a local and a secured cluster <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_connect.gleam#L5-L31"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{type Client, type OpenSearchError, InvalidUrl}
+import dream_opensearch/client.{
+  type Client, type OpenSearchError, InvalidUrl, new,
+}
 import gleam/option.{Some}
-import gleam/result
-import gleam/uri.{Uri}
+import gleam/result.{replace_error, try}
+import gleam/uri.{Uri, parse, percent_encode, to_string}
 
 /// A client for a cluster on your own machine, with no security plugin.
 pub fn local_client() -> Result(Client, OpenSearchError) {
-  client.new("http://localhost:9200")
+  new("http://localhost:9200")
 }
 
 /// A client for a secured cluster. Every request sends the user name and
@@ -143,13 +145,13 @@ pub fn secured_client(
   user: String,
   password: String,
 ) -> Result(Client, OpenSearchError) {
-  use parsed <- result.try(
-    uri.parse(url)
-    |> result.replace_error(InvalidUrl(reason: "the URL cannot be parsed")),
+  use parsed <- try(
+    parse(url)
+    |> replace_error(InvalidUrl(reason: "the URL cannot be parsed")),
   )
   // Percent-encode both parts, so that `@`, `:` and `/` cannot break the URL
-  let userinfo = uri.percent_encode(user) <> ":" <> uri.percent_encode(password)
-  client.new(uri.to_string(Uri(..parsed, userinfo: Some(userinfo))))
+  let userinfo = percent_encode(user) <> ":" <> percent_encode(password)
+  new(to_string(Uri(..parsed, userinfo: Some(userinfo))))
 }
 ```
 
@@ -157,7 +159,7 @@ A secured cluster wants a user name and password on each request. The client tak
 
 A password often holds characters that have a meaning in a URL, such as `@`, `:` or `/`. `secured_client` percent-encodes the user name and the password, and the client decodes them again before it builds the header. For example, each request from `secured_client("https://search.example.com:9200", "admin", "p@ss:w/rd")` sends this header, which is `admin:p@ss:w/rd` in Base64:
 
-### The authorization header <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_authorization.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The authorization header <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_authorization.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 authorization: Basic YWRtaW46cEBzczp3L3Jk
@@ -176,18 +178,20 @@ In a real program, read the URL, the user name and the password from your config
 
 OpenSearch stores documents, and each document is a JSON object with an ID. Your program has typed values. So the first thing to write is the step from one to the other. This is the start of a `user_store` module:
 
-### Save a user as a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_user_store.gleam#L5-L34"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Save a user as a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_user_store.gleam#L5-L36"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{type Client, type OpenSearchError, Rejected}
-import dream_opensearch/document
-import dream_opensearch/query
-import gleam/dynamic/decode
-import gleam/http
-import gleam/io
-import gleam/json
-import gleam/result
-import gleam/string
+import dream_opensearch/client.{
+  type Client, type OpenSearchError, Rejected, format_error, new, run_request,
+}
+import dream_opensearch/document.{delete, search}
+import dream_opensearch/query.{match}
+import gleam/dynamic/decode.{type Decoder, at, field, list, subfield, success}
+import gleam/http.{Post}
+import gleam/io.{println}
+import gleam/json.{object, parse, to_string}
+import gleam/result.{map_error, replace, replace_error, try}
+import gleam/string.{inspect}
 
 pub type User {
   User(id: String, name: String, email: String)
@@ -196,26 +200,26 @@ pub type User {
 /// Stores `user` under its ID in `index`. Saving the same ID again
 /// replaces the user.
 pub fn save_user(
-  opensearch: Client,
   index: String,
   user: User,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
   let body =
-    json.object([
+    object([
       #("name", json.string(user.name)),
       #("email", json.string(user.email)),
     ])
-    |> json.to_string
-  document.index(opensearch, index, user.id, body)
-  |> result.replace(Nil)
+    |> to_string
+  document.index(index, user.id, body, opensearch)
+  |> replace(Nil)
 }
 ```
 
 The import list holds what all the steps of this guide need, so you can add the next steps to the same module.
 
-Every function of the module takes the client and the name of the index, so your program and your tests can use different indexes. `save_user(opensearch, "users", User(id: "123", name: "Alice", email: "alice@example.com"))` sends this request:
+Every function of the module takes the client and the name of the index, so your program and your tests can use different indexes. `save_user("users", User(id: "123", name: "Alice", email: "alice@example.com"), opensearch)` sends this request:
 
-### The request of save_user <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_save_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The request of save_user <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_save_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 PUT /users/_doc/123
@@ -224,7 +228,7 @@ PUT /users/_doc/123
 
 The ID goes in the path, and it is not part of the document body. `document.index` percent-encodes the index name and the ID, so an ID such as `a/b` or `a#b` stays one ID. OpenSearch answers with status 201 and this body:
 
-### The answer to a new document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_save_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to a new document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_save_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"_index":"users","_id":"123","_version":1,"result":"created","_shards":{"total":2,"successful":1,"failed":0},"_seq_no":0,"_primary_term":1}
@@ -238,39 +242,32 @@ With its default settings, OpenSearch creates the `users` index on the first wri
 
 To find users, send a query with `document.search`, then read the users out of the response. Add this to the same module:
 
-### Find users by name <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_user_store.gleam#L36-L60"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Find users by name <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_user_store.gleam#L38-L55"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// Finds the users whose name matches `name`, best match first.
 pub fn find_users_by_name(
-  opensearch: Client,
   index: String,
   name: String,
+  opensearch: Client,
 ) -> Result(List(User), String) {
-  use body <- result.try(
-    document.search(opensearch, index, query.match("name", name))
-    |> result.map_error(client.describe_error),
+  use body <- try(
+    search(index, match("name", name), opensearch)
+    |> map_error(format_error),
   )
   users_from_response(body)
 }
 
 /// Reads the users out of the body of a search response.
 pub fn users_from_response(body: String) -> Result(List(User), String) {
-  json.parse(body, decode.at(["hits", "hits"], decode.list(user_hit())))
-  |> result.replace_error("Unexpected search response: " <> body)
-}
-
-fn user_hit() -> decode.Decoder(User) {
-  use id <- decode.field("_id", decode.string)
-  use name <- decode.subfield(["_source", "name"], decode.string)
-  use email <- decode.subfield(["_source", "email"], decode.string)
-  decode.success(User(id:, name:, email:))
+  parse(body, at(["hits", "hits"], list(user_hit())))
+  |> replace_error("Unexpected search response: " <> body)
 }
 ```
 
-`query.match("name", "alice")` builds a full-text query. `find_users_by_name(opensearch, "users", "alice")` sends it to the search endpoint of the index:
+`query.match("name", "alice")` builds a full-text query. `find_users_by_name("users", "alice", opensearch)` sends it to the search endpoint of the index:
 
-### The request of find_users_by_name <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_search_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The request of find_users_by_name <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_search_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 POST /users/_search
@@ -279,7 +276,7 @@ POST /users/_search
 
 A match query analyzes the text first, so `alice` finds `Alice`. OpenSearch answers with the matching documents under `hits.hits`, best match first:
 
-### The answer to the search <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_search_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to the search <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_search_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":1,"relation":"eq"},"max_score":0.18232156,"hits":[{"_index":"users","_id":"123","_score":0.18232156,"_source":{"name":"Alice","email":"alice@example.com"}}]}}
@@ -289,13 +286,13 @@ A match query analyzes the text first, so `alice` finds `Alice`. OpenSearch answ
 
 Each hit has the document ID in `_id` and the document you saved in `_source`. `user_hit` reads both and builds a `User`, so the function returns:
 
-### The users that find_users_by_name returns <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_found_users.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The users that find_users_by_name returns <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_found_users.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 Ok([User(id: "123", name: "Alice", email: "alice@example.com")])
 ```
 
-`find_users_by_name` returns `Result(List(User), String)`, because two kinds of failure end there: a search that fails, and a body that the decoder cannot read. `client.describe_error` turns the `OpenSearchError` of the search into text, so both kinds are a `String`.
+`find_users_by_name` returns `Result(List(User), String)`, because two kinds of failure end there: a search that fails, and a body that the decoder cannot read. `client.format_error` turns the `OpenSearchError` of the search into text, so both kinds are a `String`.
 
 `users_from_response` is public on purpose. It holds all the JSON reading, and it needs no cluster, so you can test it with a saved response body. [Test your code](#test-your-code) does that. When a body does not have the shape the decoder expects, the function says so and keeps the body for your logs, for example `Error("Unexpected search response: {}")`.
 
@@ -305,35 +302,28 @@ There is more to search than one match query: exact values, ranges, several cond
 
 `document.delete` deletes one document by its ID. Often you want a delete that does not fail when the document is already gone, for example when a user deletes their account twice. Add this to the module:
 
-### Delete a user <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_user_store.gleam#L62-L80"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Delete a user <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_user_store.gleam#L57-L68"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// Deletes the user with `id`. A user that is not there is not an error.
 pub fn delete_user(
-  opensearch: Client,
   index: String,
   id: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  case document.delete(opensearch, index, id) {
+  case delete(index, id, opensearch) {
     Ok(_response) -> Ok(Nil)
     Error(Rejected(status: 404, body:)) -> ignore_not_found(body)
     Error(error) -> Error(error)
   }
 }
-
-fn ignore_not_found(body: String) -> Result(Nil, OpenSearchError) {
-  case json.parse(body, decode.at(["result"], decode.string)) {
-    Ok("not_found") -> Ok(Nil)
-    _ -> Error(Rejected(status: 404, body:))
-  }
-}
 ```
 
-`delete_user(opensearch, "users", "123")` sends `DELETE /users/_doc/123`. When the document is there, OpenSearch answers with status 200, and the function returns `Ok(Nil)`.
+`delete_user("users", "123", opensearch)` sends `DELETE /users/_doc/123`. When the document is there, OpenSearch answers with status 200, and the function returns `Ok(Nil)`.
 
 When the document is not there, OpenSearch answers with status 404. The client returns every response with status 400 or more as `Error(Rejected(status, body))`, so `document.delete` returns `Error(Rejected(status: 404, body:))` with this body:
 
-### The answer to a delete of a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_delete_not_found.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to a delete of a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_delete_not_found.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"_index":"users","_id":"123","_version":4,"result":"not_found","_shards":{"total":2,"successful":1,"failed":0},"_seq_no":3,"_primary_term":1}
@@ -347,46 +337,61 @@ This body is from a delete of Alice after she was saved two times and deleted on
 
 Now use the module from a program. This part also shows one thing that surprises almost everyone: a document you just saved is not in search results yet.
 
-### Save a user and find it right away <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_user_store.gleam#L82-L111"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Save a user and find it right away <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_user_store.gleam#L70-L114"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// Makes the documents indexed so far in `index` visible to search.
 pub fn refresh(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  client.send_request(opensearch, http.Post, "/" <> index <> "/_refresh", "")
-  |> result.replace(Nil)
+  run_request(Post, "/" <> index <> "/_refresh", "", opensearch)
+  |> replace(Nil)
 }
 
 pub fn main() -> Nil {
-  client.new("http://localhost:9200")
-  |> result.map_error(client.describe_error)
-  |> result.try(save_and_find(_, "users"))
-  |> string.inspect
-  |> io.println
+  new("http://localhost:9200")
+  |> map_error(format_error)
+  |> try(save_and_find("users", _))
+  |> inspect
+  |> println
 }
 
 /// Saves Alice, makes her visible to search, and finds her by name.
 pub fn save_and_find(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(List(User), String) {
   let alice = User(id: "123", name: "Alice", email: "alice@example.com")
   let saved = {
-    use Nil <- result.try(save_user(opensearch, index, alice))
-    refresh(opensearch, index)
+    use Nil <- try(save_user(index, alice, opensearch))
+    refresh(index, opensearch)
   }
-  use Nil <- result.try(result.map_error(saved, client.describe_error))
-  find_users_by_name(opensearch, index, "alice")
+  use Nil <- try(map_error(saved, format_error))
+  find_users_by_name(index, "alice", opensearch)
+}
+
+fn user_hit() -> Decoder(User) {
+  use id <- field("_id", decode.string)
+  use name <- subfield(["_source", "name"], decode.string)
+  use email <- subfield(["_source", "email"], decode.string)
+  success(User(id:, name:, email:))
+}
+
+fn ignore_not_found(body: String) -> Result(Nil, OpenSearchError) {
+  // Keep the complete server rejection unless its body proves success.
+  case parse(body, at(["result"], decode.string)) == Ok("not_found") {
+    True -> Ok(Nil)
+    False -> Error(Rejected(status: 404, body:))
+  }
 }
 ```
 
-OpenSearch makes new documents visible to search at each refresh of the index, and by default an index refreshes about once a second. A search in the same moment as the save misses the new document: in the tests of this guide, `find_users_by_name` right after `save_user` returns `Ok([])`. `refresh` asks for a refresh now. The package has no function for that API, so it uses `client.send_request`, which sends any method, path and body to the cluster, with your base URL and credentials and the header `content-type: application/json`. The `document` functions use it for every request. `client.send_request` sends the path as it is, with no encoding, so use it with index names made of lower-case letters, digits, `-` and `_`.
+OpenSearch makes new documents visible to search at each refresh of the index, and by default an index refreshes about once a second. A search in the same moment as the save misses the new document: in the tests of this guide, `find_users_by_name` right after `save_user` returns `Ok([])`. `refresh` asks for a refresh now. The package has no function for that API, so it uses `client.run_request`, which sends any method, path and body to the cluster, with your base URL and credentials and the header `content-type: application/json`. The `document` functions use it for every request. `client.run_request` sends the path as it is, with no encoding, so use it with index names made of lower-case letters, digits, `-` and `_`.
 
-`save_and_find(opensearch, "users")` sends three requests, in this order:
+`save_and_find("users", opensearch)` sends three requests, in this order:
 
-### The requests of save_and_find <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_save_and_find_requests.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The requests of save_and_find <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_save_and_find_requests.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 PUT /users/_doc/123
@@ -396,7 +401,7 @@ POST /users/_search
 
 `save_and_find` returns `Ok([User(id: "123", name: "Alice", email: "alice@example.com")])`. Run the program with `gleam run`, and `main` prints that value with `string.inspect`, which leaves out the field names:
 
-### What main prints <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_getting_started_main_output.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### What main prints <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_getting_started_main_output.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 Ok([User("123", "Alice", "alice@example.com")])
@@ -415,9 +420,9 @@ A refresh costs work on the cluster. Use it in scripts and tests, where you sear
 | Find documents | `document.search` with a builder from `dream_opensearch/query`, or with your own query JSON | See [Searching an index](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/searching.md) |
 | Remove one document | `document.delete` | Deletes by ID. A missing document is a 404 |
 | Create an index with a mapping, or delete an index | `document.create_index`, `document.delete_index` | See [Managing indexes](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/managing-indexes.md) |
-| Any other OpenSearch API: refresh, count, get one document by ID | `client.send_request` | Sends any method, path and body, with your base URL and credentials |
+| Any other OpenSearch API: refresh, count, get one document by ID | `client.run_request` | Sends any method, path and body, with your base URL and credentials |
 
-To get one document by its ID, for example, call `client.send_request(opensearch, http.Get, "/users/_doc/123", "")`. The document is under `_source` in the body.
+To get one document by its ID, for example, call `client.run_request(http.Get, "/users/_doc/123", "", opensearch)`. The document is under `_source` in the body.
 
 ## When something goes wrong
 
@@ -430,19 +435,19 @@ Each `document` function returns `Error(OpenSearchError)`, and the variant tells
 | A secured cluster gets no credentials, or wrong ones | `Error(Rejected(status: 401, body: "Unauthorized"))` |
 | The index does not exist | `Error(Rejected(status: 404, body:))`, and the body holds `index_not_found_exception` |
 
-`client.describe_error` turns any of them into one line of text, for a log or for a function that returns `Result(_, String)`, as `find_users_by_name` does. No error contains the user name or the password from the base URL. [Handling errors](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/handling-errors.md) lists every error and shows what to do with each one.
+`client.format_error` turns any of them into one line of text, for a log or for a function that returns `Result(_, String)`, as `find_users_by_name` does. No error contains the user name or the password from the base URL. [Handling errors](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/handling-errors.md) lists every error and shows what to do with each one.
 
 ## Test your code
 
 The module from this guide has two kinds of code: code that talks to the cluster, and code that reads JSON. Test them apart:
 
-- **The code that talks to the cluster** needs a real cluster. Start the Docker service from [Before you start](#before-you-start) with `docker compose up -d --wait opensearch`. Give each test its own index name, for example `users_` and a unique number, and delete that index at the end of the test. Then the tests can run at the same time and in any order, and `save_and_find(opensearch, index)` returns `Ok([User(id: "123", name: "Alice", email: "alice@example.com")])` against it.
+- **The code that talks to the cluster** needs a real cluster. Start the Docker service from [Before you start](#before-you-start) with `docker compose up -d --wait opensearch`. Give each test its own index name, for example `users_` and a unique number, and delete that index at the end of the test. Then the tests can run at the same time and in any order, and `save_and_find(index, opensearch)` returns `Ok([User(id: "123", name: "Alice", email: "alice@example.com")])` against it.
 - **The JSON reading** needs no cluster. Copy a real response body from your cluster into your test, and give it to `users_from_response`.
 - **The error path** needs no cluster either. A client for an address where nothing listens gives you a real connection error, so you can test that your code passes it on.
 
 Add the test framework as a dev dependency, with the version range that this package tests with:
 
-### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```toml
 [dev-dependencies]
@@ -451,10 +456,10 @@ dream_test = ">= 3.0.0 and < 4.0.0"
 
 Here is a test module for the two parts that need no cluster. It uses [dream_test](https://hexdocs.pm/dream_test):
 
-### Test the user store with a saved response and a refused connection <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_testing.gleam#L6-L48"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Test the user store with a saved response and a refused connection <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_testing.gleam#L6-L48"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client
+import dream_opensearch/client.{new}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
@@ -482,10 +487,10 @@ pub fn tests() -> TestSuite {
     it("returns the connection error when no cluster listens", fn() {
       // Arrange
       // Nothing listens on port 1
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let users = find_users_by_name(opensearch, "users", "alice")
+      let users = find_users_by_name("users", "alice", opensearch)
 
       // Assert
       users
@@ -505,7 +510,7 @@ The second test points the client at port 1 on your own machine, where nothing l
 
 Some answers are hard to get from a real cluster on demand: a 429 from a busy cluster, or a proxy that closes the connection. To test how your code handles them, you need an HTTP server that you control in the test. [dream_mock_server](https://github.com/TrustBound/dream_mock_server) can answer a path with a status and a body that you choose (`server.start_with_config`). Point `client.new` at it, as you would at a cluster. Because every function in the module takes the client as a parameter, your code needs no change for that.
 
-To run the tests with no cluster at all, record the answers one time. Make the client with `client.from_request` from a `dream_http_client` request that has a recorder, as the doc of `client.from_request` shows. In record mode, the recorder sends each request to the cluster and saves the answer. In playback mode, it returns the saved answer and sends nothing.
+To run the tests with no cluster at all, record the answers one time. Make the client with `client.create_from_request` from a `dream_http_client` request that has a recorder, as the doc of `client.create_from_request` shows. In record mode, the recorder sends each request to the cluster and saves the answer. In playback mode, it returns the saved answer and sends nothing.
 
 ## Common pitfalls
 
@@ -515,11 +520,11 @@ To run the tests with no cluster at all, record the answers one time. Make the c
 
 **A password with `@`, `:`, `/` or `%` in it.** *Symptom:* `Error(Rejected(status: 401, body: "Unauthorized"))` with a password you know is right, or `Error(InvalidUrl("the user name or password has invalid percent-encoding"))` from `client.new`. *Fix:* percent-encode the user name and the password before they go in the URL, as `secured_client` in [Step 1](#step-1-create-a-client) does.
 
-**A document ID you encoded yourself.** *Symptom:* a document saved with the ID `a b` shows up as `a%20b`. *Fix:* pass IDs and index names as they are. The `document` functions percent-encode each index name and ID, so `document.index(opensearch, "users", "a#b", body)` sends `PUT /users/_doc/a%23b`, and OpenSearch stores the ID `a#b`. IDs such as `a/b`, `a?b=1`, `my id` and `café` work the same way. If you encode an ID before you pass it, it is encoded two times, and OpenSearch stores the encoded text as the ID. Index names have rules of their own: OpenSearch refuses upper case, `#` and spaces with `invalid_index_name_exception`. `client.send_request` does not encode its path, so encode a name or an ID yourself before you put it in a path for that function.
+**A document ID you encoded yourself.** *Symptom:* a document saved with the ID `a b` shows up as `a%20b`. *Fix:* pass IDs and index names as they are. The `document` functions percent-encode each index name and ID, so `document.index("users", "a#b", body, opensearch)` sends `PUT /users/_doc/a%23b`, and OpenSearch stores the ID `a#b`. IDs such as `a/b`, `a?b=1`, `my id` and `café` work the same way. If you encode an ID before you pass it, it is encoded two times, and OpenSearch stores the encoded text as the ID. Index names have rules of their own: OpenSearch refuses upper case, `#` and spaces with `invalid_index_name_exception`. `client.run_request` does not encode its path, so encode a name or an ID yourself before you put it in a path for that function.
 
 **The password in your logs.** *Symptom:* a log line or a crash report holds the password. *Fix:* the client keeps the user name and password in the `authorization` header of its base request, in Base64, so do not print the client, its base request or your base URL. The errors of the package never hold them. [Handling errors](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/handling-errors.md) shows a log line that leaves them out.
 
-**A cluster with a self-signed certificate.** *Symptom:* every request to an `https` URL returns an error that starts with `Connection failed:` and names a TLS failure. *Fix:* the client checks the server certificate against the certificate authorities that your operating system trusts. To trust another one, make the client with `client.from_request` from a `dream_http_client` request with `certificate_authority_file` set to the file of your cluster's certificate authority.
+**A cluster with a self-signed certificate.** *Symptom:* every request to an `https` URL returns an error that starts with `Connection failed:` and names a TLS failure. *Fix:* the client checks the server certificate against the certificate authorities that your operating system trusts. To trust another one, make the client with `client.create_from_request` from a `dream_http_client` request with `certificate_authority_file` set to the file of your cluster's certificate authority.
 
 ## Where to go next
 

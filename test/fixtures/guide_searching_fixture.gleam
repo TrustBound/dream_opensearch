@@ -19,11 +19,11 @@ pub fn with_books(
 ) -> Result(Result(value, String), String) {
   use opensearch, index <- with_index("books")
   use Nil <- try(
-    create_books_index(opensearch, index)
+    create_books_index(index, opensearch)
     |> as_text,
   )
-  use _ <- try(bulk(opensearch, books_ndjson(index)) |> as_text)
-  use Nil <- try(refresh(opensearch, index))
+  use _ <- try(bulk(books_ndjson(index), opensearch) |> as_text)
+  use Nil <- try(refresh(index, opensearch))
   Ok(search(opensearch, index))
 }
 

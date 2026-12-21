@@ -34,7 +34,7 @@ pub fn tests() -> TestSuite {
       let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let users = find_users_by_name(opensearch, "users", "alice")
+      let users = find_users_by_name("users", "alice", opensearch)
 
       // Assert
       users

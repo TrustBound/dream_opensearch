@@ -1,7 +1,7 @@
 //// Fixtures of the tests in `dream_opensearch/guide_handling_errors_test.gleam`.
 
 import dream_opensearch/client.{
-  type Client, type OpenSearchError, opensearch_error_to_error, send_request,
+  type Client, type OpenSearchError, opensearch_error_to_error, run_request,
 }
 import dream_opensearch/document.{search}
 import fixtures/guide_output.{lines}
@@ -27,11 +27,11 @@ pub fn labelled(details: Result(ErrorDetails, Nil)) -> String {
 
 /// Reads document 9 of `index`, which does not exist, and tells whether the
 /// shared error of the answer is a missing index.
-pub fn is_missing_index_on_read(
-  opensearch: Client,
+pub fn load_missing_index_flag(
   index: String,
+  opensearch: Client,
 ) -> Result(Bool, String) {
-  case send_request(opensearch, Get, "/" <> index <> "/_doc/9", "") {
+  case run_request(Get, "/" <> index <> "/_doc/9", "", opensearch) {
     Ok(body) -> Error("Expected no document, got " <> body)
     Error(error) -> Ok(is_missing_index(opensearch_error_to_error(error)))
   }
@@ -43,5 +43,5 @@ pub fn client_for(reply: Reply) -> Client {
 }
 
 pub fn search_books(opensearch: Client) -> Result(String, OpenSearchError) {
-  search(opensearch, "books", "{}")
+  search("books", "{}", opensearch)
 }

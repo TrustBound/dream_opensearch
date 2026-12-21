@@ -38,7 +38,7 @@ Every example in this guide is tested. The tests make each error happen for real
 
 ## Step 1: Know the errors you can get
 
-Here is every kind of error, with the exact value, for a call such as `document.search(opensearch, "books", query_json)`:
+Here is every kind of error, with the exact value, for a call such as `document.search("books", query_json, opensearch)`:
 
 | What happened | The error | Request sent? |
 |:---|:---|:---|
@@ -60,7 +60,7 @@ Here is every kind of error, with the exact value, for a call such as `document.
 
 The body of a `Rejected` error is whatever the server sent. For OpenSearch itself, that is a JSON error object, like this body of the 404 answer to a search on a missing index:
 
-### The answer for a missing index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_handling_errors_missing_index.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer for a missing index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_handling_errors_missing_index.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"error":{"root_cause":[{"type":"index_not_found_exception","reason":"no such index [books]","index":"books","resource.id":"books","resource.type":"index_or_alias","index_uuid":"_na_"}],"type":"index_not_found_exception","reason":"no such index [books]","index":"books","resource.id":"books","resource.type":"index_or_alias","index_uuid":"_na_"},"status":404}
@@ -79,7 +79,7 @@ When the server closes the connection with no answer, the client sends a GET, HE
 
 ### The shared error type
 
-`client.opensearch_error_to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. An app that also uses other Dream packages can then handle all their errors with one type. The message is the text of `client.describe_error`, for developers and logs.
+`client.opensearch_error_to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. An app that also uses other Dream packages can then handle all their errors with one type. The message is the text of `client.format_error`, for developers and logs.
 
 | `OpenSearchError` | `dream_errors.Error` |
 |:---|:---|
@@ -96,16 +96,16 @@ Each one keeps the `OpenSearchError` as the cause, `NotFound` too. So the body o
 
 The status of a `Rejected` error tells you a little. The error type in its body tells you what went wrong. This is the start of an `opensearch_errors` module:
 
-### Read the type and the reason of an OpenSearch error <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_classify.gleam#L6-L34"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Read the type and the reason of an OpenSearch error <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_classify.gleam#L6-L28"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 import dream_opensearch/client.{
   type OpenSearchError, InvalidResponseBody, InvalidUrl, NoRecording, Rejected,
   TimedOut, Unavailable,
 }
-import gleam/dynamic/decode
-import gleam/json
-import gleam/result
+import gleam/dynamic/decode.{type Decoder, string, subfield, success}
+import gleam/json.{parse}
+import gleam/result.{replace_error}
 
 /// The `error` object of an OpenSearch answer.
 pub type ErrorDetails {
@@ -117,16 +117,10 @@ pub type ErrorDetails {
 pub fn error_details(error: OpenSearchError) -> Result(ErrorDetails, Nil) {
   case error {
     Rejected(body:, ..) ->
-      json.parse(body, details_decoder())
-      |> result.replace_error(Nil)
+      parse(body, details_decoder())
+      |> replace_error(Nil)
     _ -> Error(Nil)
   }
-}
-
-fn details_decoder() -> decode.Decoder(ErrorDetails) {
-  use error_type <- decode.subfield(["error", "type"], decode.string)
-  use reason <- decode.subfield(["error", "reason"], decode.string)
-  decode.success(ErrorDetails(error_type:, reason:))
 }
 ```
 
@@ -134,7 +128,7 @@ fn details_decoder() -> decode.Decoder(ErrorDetails) {
 
 For the missing index from Step 1, `error_details` returns:
 
-### The value that error_details returns <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_handling_errors_classified.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The value that error_details returns <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_handling_errors_classified.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 Ok(ErrorDetails(error_type: "index_not_found_exception", reason: "no such index [books]"))
@@ -146,7 +140,7 @@ Now your code matches on the case it cares about. For example, a search screen s
 
 The same works on the shared error of `client.opensearch_error_to_error`. OpenSearch answers 404 both for a missing document, which is a normal answer, and for a missing index, which means that the app is set up wrong. Both give `NotFound`, and the cause tells them apart:
 
-### Tell a missing index from a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_not_found.gleam#L6-L26"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Tell a missing index from a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_not_found.gleam#L6-L26"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 import dream_errors.{type Error, NotFound}
@@ -178,7 +172,7 @@ The error type is the part of the body to match on. The status alone is not enou
 
 Some errors pass on their own if you wait: a cluster that is still starting, a node under too much load, a network that dropped a connection. Others fail the same way every time until someone changes the request or the configuration. Add this to the module:
 
-### Decide which errors are worth a retry <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_classify.gleam#L36-L48"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Decide which errors are worth a retry <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_classify.gleam#L30-L48"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// True for the errors that can go away if you send the same request
@@ -193,6 +187,12 @@ pub fn worth_a_retry(error: OpenSearchError) -> Bool {
     Rejected(..) | InvalidUrl(_) | InvalidResponseBody(_) | NoRecording(..) ->
       False
   }
+}
+
+fn details_decoder() -> Decoder(ErrorDetails) {
+  use error_type <- subfield(["error", "type"], string)
+  use reason <- subfield(["error", "reason"], string)
+  success(ErrorDetails(error_type:, reason:))
 }
 ```
 
@@ -215,42 +215,41 @@ Retry with a wait between the tries, and with a limit on the number of tries. A 
 
 ## Step 4: Log a failure without the password
 
-When a request fails, you want to log which cluster it went to, and what went wrong. `client.describe_error` turns any error into one line of text, and that text never holds the user name or the password. The client keeps the password only in the `authorization` header of its base request, so build the address from the scheme, the host and the port:
+When a request fails, you want to log which cluster it went to, and what went wrong. `client.format_error` turns any error into one line of text, and that text never holds the user name or the password. The client keeps the password only in the `authorization` header of its base request, so build the address from the scheme, the host and the port:
 
-### Write a log line without the user name and password <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_log.gleam#L6-L31"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Write a log line without the user name and password <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_log.gleam#L6-L30"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_http_client/client as http_client
-import dream_opensearch/client.{type Client, type OpenSearchError}
-import gleam/http
-import gleam/int
+import dream_http_client/client.{get_host, get_port, get_scheme} as _
+import dream_opensearch/client.{
+  type Client, type OpenSearchError, base_request, format_error,
+}
+import gleam/http.{scheme_to_string}
+import gleam/int.{to_string}
 import gleam/option.{None, Some}
 
 /// The scheme, the host and the port of `opensearch`. The base request
 /// keeps the password only in its `authorization` header, so this has none.
 pub fn address(opensearch: Client) -> String {
-  let base = client.base_request(opensearch)
-  let port = case http_client.get_port(base) {
-    Some(port) -> ":" <> int.to_string(port)
+  let base = base_request(opensearch)
+  let port = case get_port(base) {
+    Some(port) -> ":" <> to_string(port)
     None -> ""
   }
-  http.scheme_to_string(http_client.get_scheme(base))
-  <> "://"
-  <> http_client.get_host(base)
-  <> port
+  scheme_to_string(get_scheme(base)) <> "://" <> get_host(base) <> port
 }
 
-pub fn failure_line(opensearch: Client, error: OpenSearchError) -> String {
+pub fn failure_line(error: OpenSearchError, opensearch: Client) -> String {
   "OpenSearch request to "
   <> address(opensearch)
   <> " failed: "
-  <> client.describe_error(error)
+  <> format_error(error)
 }
 ```
 
 For a client created with `client.new("https://admin:s3cret@search.example.com:9200")` and a refused connection, `failure_line` returns:
 
-### The line that failure_line returns <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_handling_errors_failure_line.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The line that failure_line returns <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_handling_errors_failure_line.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 OpenSearch request to https://search.example.com:9200 failed: OpenSearch is unavailable: Connection failed: Connection refused
@@ -260,24 +259,24 @@ The text of a `Rejected` error holds the body of the answer. Log it, because it 
 
 ## Step 5: Set the timeout
 
-The client waits 30 seconds for an answer, the default of `dream_http_client`. To wait longer or less, build the client from a `dream_http_client` request with `client.from_request`, and set the timeout on that request:
+The client waits 30 seconds for an answer, the default of `dream_http_client`. To wait longer or less, build the client from a `dream_http_client` request with `client.create_from_request`, and set the timeout on that request:
 
-### Make a client with a timeout of its own <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_timeout.gleam#L5-L18"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Make a client with a timeout of its own <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_timeout.gleam#L5-L18"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_http_client/client as http_client
-import dream_opensearch/client.{type Client}
-import gleam/http
+import dream_http_client/client.{new, scheme, timeout} as http_client
+import dream_opensearch/client.{type Client, create_from_request}
+import gleam/http.{Http}
 
 /// A client for the cluster at `host` and `port` that waits at most
 /// `timeout_ms` for each answer.
 pub fn client_with_timeout(host: String, port: Int, timeout_ms: Int) -> Client {
-  http_client.new()
-  |> http_client.scheme(http.Http)
+  new()
+  |> scheme(Http)
   |> http_client.host(host)
   |> http_client.port(port)
-  |> http_client.timeout(timeout_ms)
-  |> client.from_request
+  |> timeout(timeout_ms)
+  |> create_from_request
 }
 ```
 
@@ -294,7 +293,7 @@ Your error handling is the code that runs least in development, so test it on pu
 
 Add `dream_test` as a dev dependency, with the version range that this package tests with:
 
-### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```toml
 [dev-dependencies]
@@ -303,15 +302,15 @@ dream_test = ">= 3.0.0 and < 4.0.0"
 
 Here is a test module for the error handling:
 
-### Test the error handling with real errors <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_testing.gleam#L5-L79"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Test the error handling with real errors <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_testing.gleam#L5-L79"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{InvalidUrl, Rejected, Unavailable}
-import dream_opensearch/document
+import dream_opensearch/client.{InvalidUrl, Rejected, Unavailable, new}
+import dream_opensearch/document.{delete}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
-import gleam/result
+import gleam/result.{map_error}
 import snippets/guide_handling_errors_classify.{
   ErrorDetails, error_details, worth_a_retry,
 }
@@ -340,12 +339,12 @@ pub fn tests() -> TestSuite {
     it("retries a refused connection", fn() {
       // Arrange
       // Nothing listens on port 1
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
       let retry =
-        document.delete(opensearch, "books", "1")
-        |> result.map_error(worth_a_retry)
+        delete("books", "1", opensearch)
+        |> map_error(worth_a_retry)
 
       // Assert
       retry
@@ -355,11 +354,11 @@ pub fn tests() -> TestSuite {
     }),
     it("does not retry a URL with no scheme", fn() {
       // Act
-      let created = client.new("localhost:9200")
+      let created = new("localhost:9200")
 
       // Assert
       created
-      |> result.map_error(fn(error) { #(error, worth_a_retry(error)) })
+      |> map_error(fn(error) { #(error, worth_a_retry(error)) })
       |> should
       |> be_equal(
         Error(#(InvalidUrl("the URL scheme must be http or https"), False)),
@@ -368,10 +367,10 @@ pub fn tests() -> TestSuite {
     }),
     it("gives the reason of an unavailable cluster", fn() {
       // Arrange
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let deleted = document.delete(opensearch, "books", "1")
+      let deleted = delete("books", "1", opensearch)
 
       // Assert
       deleted
@@ -397,7 +396,7 @@ Three of the tests use the real client: a real `document` function against a clo
 
 **A bulk request that returns `Ok`.** *Symptom:* no error, but documents are missing. *Fix:* the bulk API answers 200 when some documents fail. Read the items, as [Loading documents in bulk](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/bulk-loading.md) shows.
 
-**The password in a log line.** *Symptom:* credentials in your logs or crash reports. *Fix:* log `client.describe_error(error)` and the address, as in [Step 4](#step-4-log-a-failure-without-the-password). Never log the client value or the headers of its base request.
+**The password in a log line.** *Symptom:* credentials in your logs or crash reports. *Fix:* log `client.format_error(error)` and the address, as in [Step 4](#step-4-log-a-failure-without-the-password). Never log the client value or the headers of its base request.
 
 **A request that takes more than the timeout.** *Symptom:* `TimedOut(timeout_ms: 30000)` from a large reindex or a heavy search, while OpenSearch goes on with the work. *Fix:* keep requests short: search with a smaller `size`, and split large jobs. When a request must take longer, make a client with a longer timeout, as in [Step 5](#step-5-set-the-timeout).
 
@@ -408,4 +407,4 @@ Three of the tests use the real client: a real `document` function against a clo
 - [Loading documents in bulk](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/bulk-loading.md): the errors inside a bulk response, and which ones to retry.
 - [Searching an index](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/searching.md): the errors of a search, and what they mean for your query.
 - [Upgrading](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/upgrading.md): the changes from 3.x to 4.0.0.
-- [API reference on HexDocs](https://hexdocs.pm/dream_opensearch/dream_opensearch/client.html): `OpenSearchError`, `describe_error` and `from_request`.
+- [API reference on HexDocs](https://hexdocs.pm/dream_opensearch/dream_opensearch/client.html): `OpenSearchError`, `format_error` and `create_from_request`.

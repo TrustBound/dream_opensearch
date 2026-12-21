@@ -6,9 +6,9 @@ import dream_opensearch/query.{term}
 
 // Find all users with status "active"
 pub fn search_active_users(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let status_query = term("status", "active")
-  search(opensearch, index, status_query)
+  search(index, status_query, opensearch)
 }

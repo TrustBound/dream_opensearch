@@ -3,7 +3,7 @@
 //// Loads books into an index with the bulk API, finds the books
 //// that failed, loads in batches and retries the rejected ones.
 
-import dream_opensearch/client.{type Client, describe_error}
+import dream_opensearch/client.{type Client, format_error}
 import dream_opensearch/document.{bulk}
 import gleam/dynamic/decode.{
   type Decoder, at, field, one_of, optional_field, success,
@@ -35,13 +35,13 @@ pub fn bulk_body(index: String, books: List(Book)) -> String {
 
 /// Loads `books` in one bulk request. Returns the books that failed.
 pub fn load_books(
-  opensearch: Client,
   index: String,
   books: List(Book),
+  opensearch: Client,
 ) -> Result(List(FailedItem), String) {
   use body <- try(
-    bulk(opensearch, bulk_body(index, books))
-    |> map_error(describe_error),
+    bulk(bulk_body(index, books), opensearch)
+    |> map_error(format_error),
   )
   failed_items(body)
 }
@@ -56,15 +56,15 @@ pub fn failed_items(body: String) -> Result(List(FailedItem), String) {
 /// Loads `books` with one bulk request for each `batch_size` books. Stops at
 /// the first request that fails as a whole.
 pub fn load_in_batches(
-  opensearch: Client,
   index: String,
   books: List(Book),
   batch_size: Int,
+  opensearch: Client,
 ) -> Result(List(FailedItem), String) {
   books
   |> sized_chunk(batch_size)
   |> try_fold([], fn(failed, batch) {
-    use batch_failed <- result.map(load_books(opensearch, index, batch))
+    use batch_failed <- result.map(load_books(index, batch, opensearch))
     append(failed, batch_failed)
   })
 }
@@ -72,10 +72,10 @@ pub fn load_in_batches(
 /// Loads once more the books that OpenSearch rejected with status 429
 /// (too many requests). Returns the books that still failed.
 pub fn retry_rejected(
-  opensearch: Client,
   index: String,
   books: List(Book),
   failed: List(FailedItem),
+  opensearch: Client,
 ) -> Result(List(FailedItem), String) {
   let #(rejected, permanent) =
     partition(failed, fn(item) { item.status == 429 })
@@ -83,7 +83,7 @@ pub fn retry_rejected(
   case filter(books, fn(book) { contains(rejected_ids, book.id) }) {
     [] -> Ok(permanent)
     retry -> {
-      use still_failed <- result.map(load_books(opensearch, index, retry))
+      use still_failed <- result.map(load_books(index, retry, opensearch))
       append(permanent, still_failed)
     }
   }

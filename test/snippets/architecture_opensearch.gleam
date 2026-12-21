@@ -11,12 +11,12 @@ pub fn create_client() -> Result(Client, OpenSearchError) {
 }
 
 pub fn index_log_entry(
-  opensearch: Client,
   index: String,
   message: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let document_json =
     object([#("message", string(message))])
     |> to_string()
-  document.index(opensearch, index, "doc-id-123", document_json)
+  document.index(index, "doc-id-123", document_json, opensearch)
 }

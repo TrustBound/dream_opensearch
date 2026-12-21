@@ -1,6 +1,6 @@
 //// Fixtures of the tests in `dream_opensearch/doc_snippets_test.gleam`.
 
-import dream_opensearch/client.{type Client, type OpenSearchError, send_request}
+import dream_opensearch/client.{type Client, type OpenSearchError, run_request}
 import dream_opensearch/document
 import fixtures/opensearch_cluster.{as_text, refresh, with_index}
 import gleam/dynamic/decode.{at}
@@ -15,11 +15,11 @@ import gleam/string.{compare}
 pub fn found_ids(
   prefix: String,
   documents: List(#(String, String)),
-  search: fn(Client, String) -> Result(String, OpenSearchError),
+  search: fn(String, Client) -> Result(String, OpenSearchError),
 ) -> Result(List(String), String) {
   use opensearch, index <- with_index(prefix)
-  use Nil <- try(load(opensearch, index, documents))
-  use body <- try(search(opensearch, index) |> as_text)
+  use Nil <- try(load(index, documents, opensearch))
+  use body <- try(search(index, opensearch) |> as_text)
   parse(body, at(["hits", "hits"], decode.list(at(["_id"], decode.string))))
   |> map(sort(_, compare))
   |> replace_error("Unexpected search response: " <> body)
@@ -28,12 +28,12 @@ pub fn found_ids(
 /// The value of the field `field` in the `_source` of document 123 of
 /// `index`.
 pub fn stored_field(
-  opensearch: Client,
   index: String,
   field: String,
+  opensearch: Client,
 ) -> Result(String, String) {
   use body <- try(
-    send_request(opensearch, Get, "/" <> index <> "/_doc/123", "")
+    run_request(Get, "/" <> index <> "/_doc/123", "", opensearch)
     |> as_text,
   )
   parse(body, at(["_source", field], decode.string))
@@ -67,15 +67,15 @@ pub const products = [
 
 /// Indexes each `#(id, json)` of `documents` in `index`, then refreshes it.
 fn load(
-  opensearch: Client,
   index: String,
   documents: List(#(String, String)),
+  opensearch: Client,
 ) -> Result(Nil, String) {
   use _ <- try(
     try_map(documents, fn(entry) {
-      document.index(opensearch, index, entry.0, entry.1)
+      document.index(index, entry.0, entry.1, opensearch)
     })
     |> as_text,
   )
-  refresh(opensearch, index)
+  refresh(index, opensearch)
 }

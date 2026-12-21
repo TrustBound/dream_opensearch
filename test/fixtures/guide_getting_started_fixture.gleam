@@ -1,6 +1,6 @@
 //// Fixtures of the tests in `dream_opensearch/guide_getting_started_test.gleam`.
 
-import dream_opensearch/client.{type Client, send_request}
+import dream_opensearch/client.{type Client, run_request}
 import dream_opensearch/document.{create_index}
 import fixtures/guide_output.{lines}
 import fixtures/opensearch_cluster.{as_text, base_url_of}
@@ -35,12 +35,12 @@ pub fn result_and_version(body: String) -> Result(#(String, Int), String) {
 
 /// The `type` of the field `field` in the mapping of `index`.
 pub fn field_type(
-  opensearch: Client,
   index: String,
   field: String,
+  opensearch: Client,
 ) -> Result(String, String) {
   use body <- try(
-    send_request(opensearch, Get, "/" <> index <> "/_mapping", "")
+    run_request(Get, "/" <> index <> "/_mapping", "", opensearch)
     |> as_text,
   )
   parse(
@@ -66,10 +66,10 @@ pub fn labelled_users(found: Result(List(User), String)) -> String {
 }
 
 pub fn create_empty_index(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, String) {
-  create_index(opensearch, index, "{}")
+  create_index(index, "{}", opensearch)
   |> replace(Nil)
   |> as_text
 }

@@ -2,3 +2,9 @@
 *.ez
 /build
 erl_crash.dump
+
+**/.env
+**/.env.*
+**/*.key
+**/*.p12
+**/*.pem

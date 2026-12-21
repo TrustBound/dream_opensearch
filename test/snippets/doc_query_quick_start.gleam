@@ -6,18 +6,18 @@ import dream_opensearch/query.{match, term}
 
 // Full-text search
 pub fn search_by_name(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let name_query = match("name", "Alice")
-  search(opensearch, index, name_query)
+  search(index, name_query, opensearch)
 }
 
 // Exact term match
 pub fn search_by_status(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let status_query = term("status", "active")
-  search(opensearch, index, status_query)
+  search(index, status_query, opensearch)
 }

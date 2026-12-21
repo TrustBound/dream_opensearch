@@ -68,14 +68,16 @@ pub fn tests() -> TestSuite {
         // Act
         let loaded = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(create_books_index(opensearch, index))
-          use failed <- try(
-            load_books(opensearch, index, [
+          use Nil <- try(create_books_index(index, opensearch))
+          use failed <- try(load_books(
+            index,
+            [
               programming_gleam,
               gleam_for_erlang,
-            ]),
-          )
-          use stored <- try(count(opensearch, index))
+            ],
+            opensearch,
+          ))
+          use stored <- try(count(index, opensearch))
           Ok(#(failed, stored))
         }
 
@@ -99,13 +101,15 @@ pub fn tests() -> TestSuite {
         // Act
         let loaded = {
           use opensearch, index <- with_index("books")
-          use failed <- try(
-            load_books(opensearch, index, [
+          use failed <- try(load_books(
+            index,
+            [
               programming_gleam,
               gleam_for_erlang,
-            ]),
-          )
-          use stored <- try(count(opensearch, index))
+            ],
+            opensearch,
+          ))
+          use stored <- try(count(index, opensearch))
           Ok(#(failed, stored))
         }
 
@@ -121,15 +125,17 @@ pub fn tests() -> TestSuite {
         // Act
         let loaded = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(create_books_index(opensearch, index))
-          use failed <- try(
-            load_books(opensearch, index, [
+          use Nil <- try(create_books_index(index, opensearch))
+          use failed <- try(load_books(
+            index,
+            [
               programming_gleam,
               gleam_for_erlang,
               far_future,
-            ]),
-          )
-          use stored <- try(count(opensearch, index))
+            ],
+            opensearch,
+          ))
+          use stored <- try(count(index, opensearch))
           Ok(#(labelled(failed), stored))
         }
 
@@ -156,10 +162,10 @@ pub fn tests() -> TestSuite {
           use opensearch, index <- with_index("books")
           use _ <- try(
             document.index(
-              opensearch,
               index,
               "1",
               "{\"title\":\"Programming Gleam\"}",
+              opensearch,
             )
             |> as_text,
           )
@@ -178,7 +184,7 @@ pub fn tests() -> TestSuite {
             <> action("update", "9")
             <> "{\"doc\":{\"title\":\"Missing\"}}\n"
             <> action("delete", "8")
-          use body <- try(bulk(opensearch, ndjson) |> as_text)
+          use body <- try(bulk(ndjson, opensearch) |> as_text)
           failed_items(body)
         }
 
@@ -221,14 +227,14 @@ pub fn tests() -> TestSuite {
         // Act
         let loaded = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(create_books_index(opensearch, index))
+          use Nil <- try(create_books_index(index, opensearch))
           use failed <- try(load_in_batches(
-            opensearch,
             index,
             [programming_gleam, gleam_for_erlang, far_future],
             2,
+            opensearch,
           ))
-          use stored <- try(count(opensearch, index))
+          use stored <- try(count(index, opensearch))
           Ok(#(failed, stored))
         }
 
@@ -249,7 +255,7 @@ pub fn tests() -> TestSuite {
         let books = [programming_gleam, gleam_for_erlang, far_future]
 
         // Act
-        let failed = load_in_batches(opensearch, "books", books, 2)
+        let failed = load_in_batches("books", books, 2, opensearch)
 
         // Assert
         [server, server]
@@ -275,15 +281,15 @@ pub fn tests() -> TestSuite {
         // Act
         let loaded = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(create_books_index(opensearch, index))
+          use Nil <- try(create_books_index(index, opensearch))
           let books = [
             programming_gleam,
             gleam_for_erlang,
             huge_book("4"),
             huge_book("5"),
           ]
-          let failed = load_in_batches(opensearch, index, books, 2)
-          use stored <- try(count(opensearch, index))
+          let failed = load_in_batches(index, books, 2, opensearch)
+          use stored <- try(count(index, opensearch))
           Ok(#(failed, stored))
         }
 
@@ -301,16 +307,14 @@ pub fn tests() -> TestSuite {
         // Act
         let retried = {
           use opensearch, index <- with_index("books")
-          use Nil <- try(create_books_index(opensearch, index))
-          use still_failed <- try(
-            retry_rejected(
-              opensearch,
-              index,
-              [programming_gleam, gleam_for_erlang, far_future],
-              [rejected, unparsable],
-            ),
-          )
-          use stored <- try(count(opensearch, index))
+          use Nil <- try(create_books_index(index, opensearch))
+          use still_failed <- try(retry_rejected(
+            index,
+            [programming_gleam, gleam_for_erlang, far_future],
+            [rejected, unparsable],
+            opensearch,
+          ))
+          use stored <- try(count(index, opensearch))
           Ok(#(labelled(still_failed), stored))
         }
 
@@ -326,9 +330,14 @@ pub fn tests() -> TestSuite {
 
         // Act
         let still_failed =
-          retry_rejected(opensearch, "books", [far_future], [
-            unparsable,
-          ])
+          retry_rejected(
+            "books",
+            [far_future],
+            [
+              unparsable,
+            ],
+            opensearch,
+          )
 
         // Assert
         still_failed
@@ -343,10 +352,10 @@ pub fn tests() -> TestSuite {
         let sent = {
           use opensearch, index <- with_index("books")
           bulk(
-            opensearch,
             "{\"index\":{\"_index\":\""
               <> index
               <> "\",\"_id\":\"1\"}}\n{\"title\":\"Programming Gleam\"}",
+            opensearch,
           )
           |> map_error(error_type_and_status)
           |> Ok
@@ -360,7 +369,7 @@ pub fn tests() -> TestSuite {
       }),
       it("the reason names the missing newline", fn() {
         // Act
-        let sent = bulk(client(), "{}")
+        let sent = bulk("{}", client())
 
         // Assert
         sent
@@ -375,10 +384,10 @@ pub fn tests() -> TestSuite {
         let sent = {
           use opensearch, index <- with_index("books")
           bulk(
-            opensearch,
             "{\"index\":{\"_index\":\""
               <> index
               <> "\",\"_id\":\"1\"}}\n{\"title\":\n\"Programming Gleam\"}\n",
+            opensearch,
           )
           |> rejected_body
           |> Ok
@@ -396,7 +405,7 @@ pub fn tests() -> TestSuite {
       }),
       it("an empty list of books fails with parse_exception", fn() {
         // Act
-        let loaded = load_books(client(), "books", [])
+        let loaded = load_books("books", [], client())
 
         // Assert
         loaded

@@ -5,9 +5,9 @@ import dream_opensearch/document.{search}
 import dream_opensearch/query.{match}
 
 pub fn search_for_alice(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let name_query = match("name", "Alice")
-  search(opensearch, index, name_query)
+  search(index, name_query, opensearch)
 }

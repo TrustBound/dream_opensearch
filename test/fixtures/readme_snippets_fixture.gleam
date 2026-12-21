@@ -13,7 +13,7 @@ pub fn quick_start() -> Result(#(String, List(String), String), String) {
   let outcome = {
     use indexed <- try(index_alice(opensearch) |> as_text)
     use created <- try(result_field(indexed))
-    use Nil <- try(refresh(opensearch, "users"))
+    use Nil <- try(refresh("users", opensearch))
     use found <- try(
       search_for_alice(opensearch)
       |> as_text,
@@ -23,7 +23,7 @@ pub fn quick_start() -> Result(#(String, List(String), String), String) {
     use deleted_result <- try(result_field(deleted))
     Ok(#(created, found_ids, deleted_result))
   }
-  use _ <- try(delete_index(opensearch, "users") |> as_text)
+  use _ <- try(delete_index("users", opensearch) |> as_text)
   outcome
 }
 

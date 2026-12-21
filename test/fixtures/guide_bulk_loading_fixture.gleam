@@ -1,6 +1,6 @@
 //// Fixtures of the tests in `dream_opensearch/guide_bulk_loading_test.gleam`.
 
-import dream_opensearch/client.{type Client, send_request}
+import dream_opensearch/client.{type Client, run_request}
 import dream_opensearch/document.{bulk}
 import fixtures/guide_output.{lines, stable_body}
 import fixtures/opensearch_cluster.{as_text, refresh, with_index}
@@ -60,10 +60,10 @@ pub const rejected =
 pub const varying_fields = ["took"]
 
 /// The number of documents in `index`, after a refresh.
-pub fn count(opensearch: Client, index: String) -> Result(Int, String) {
-  use Nil <- try(refresh(opensearch, index))
+pub fn count(index: String, opensearch: Client) -> Result(Int, String) {
+  use Nil <- try(refresh(index, opensearch))
   use body <- try(
-    send_request(opensearch, Get, "/" <> index <> "/_count", "")
+    run_request(Get, "/" <> index <> "/_count", "", opensearch)
     |> as_text,
   )
   parse(body, at(["count"], int))
@@ -71,10 +71,10 @@ pub fn count(opensearch: Client, index: String) -> Result(Int, String) {
 }
 
 pub fn create_books_index(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, String) {
-  guide_managing_indexes_create.create_books_index(opensearch, index)
+  guide_managing_indexes_create.create_books_index(index, opensearch)
   |> as_text
 }
 
@@ -92,9 +92,9 @@ pub fn labelled(failed: List(FailedItem)) -> String {
 /// index with the mapping of the managing indexes guide.
 pub fn bulk_answer(books: List(Book)) -> Result(Dynamic, String) {
   use opensearch, index <- with_index("books")
-  use Nil <- try(create_books_index(opensearch, index))
+  use Nil <- try(create_books_index(index, opensearch))
   use body <- try(
-    bulk(opensearch, bulk_body(index, books))
+    bulk(bulk_body(index, books), opensearch)
     |> as_text,
   )
   stable_body(body, index, "books", varying_fields)

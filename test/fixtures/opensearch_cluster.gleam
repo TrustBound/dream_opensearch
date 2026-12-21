@@ -73,7 +73,7 @@ pub fn recorded_client(
     |> host("localhost")
     |> http_client.port(9201)
     |> http_client.recorder(started)
-    |> client.from_request
+    |> client.create_from_request
   #(opensearch, started)
 }
 
@@ -123,20 +123,20 @@ pub fn with_index(
   test_body: fn(Client, String) -> Result(value, String),
 ) -> Result(value, String) {
   let opensearch = client()
-  use index <- with_index_on(opensearch, prefix)
+  use index <- with_index_on(prefix, opensearch)
   test_body(opensearch, index)
 }
 
 /// Like `with_index`, on the cluster of `opensearch`, which also deletes
 /// the index.
 pub fn with_index_on(
-  opensearch: Client,
   prefix: String,
-  test_body: fn(String) -> Result(value, String),
+  opensearch: Client,
+  run test_body: fn(String) -> Result(value, String),
 ) -> Result(value, String) {
   let index = index_name(prefix)
   let outcome = test_body(index)
-  use Nil <- try(delete_index_if_present(opensearch, index))
+  use Nil <- try(delete_index_if_present(index, opensearch))
   outcome
 }
 
@@ -146,7 +146,7 @@ pub fn with_two_indexes(
   test_body: fn(Client, String, String) -> Result(value, String),
 ) -> Result(value, String) {
   use opensearch, first <- with_index(prefix)
-  use second <- with_index_on(opensearch, prefix)
+  use second <- with_index_on(prefix, opensearch)
   test_body(opensearch, first, second)
 }
 
@@ -167,14 +167,14 @@ pub fn secured_client(
   )
   let userinfo = percent_encode(user) <> ":" <> percent_encode(password)
   client.new(uri.to_string(Uri(..parsed, userinfo: Some(userinfo))))
-  |> map_error(client.describe_error)
+  |> map_error(client.format_error)
 }
 
 /// Makes the documents indexed so far in `index` visible to search.
-pub fn refresh(opensearch: Client, index: String) -> Result(Nil, String) {
-  client.send_request(opensearch, Post, "/" <> index <> "/_refresh", "")
+pub fn refresh(index: String, opensearch: Client) -> Result(Nil, String) {
+  client.run_request(Post, "/" <> index <> "/_refresh", "", opensearch)
   |> replace(Nil)
-  |> map_error(client.describe_error)
+  |> map_error(client.format_error)
 }
 
 /// The `error.type` of an OpenSearch error body.
@@ -196,7 +196,7 @@ pub fn error_type_and_status(
   }
 }
 
-/// The body in the text that `client.describe_error` makes of a `Rejected`
+/// The body in the text that `client.format_error` makes of a `Rejected`
 /// error, or the whole text for any other error.
 pub fn described_body(text: String) -> String {
   case text {
@@ -208,7 +208,7 @@ pub fn described_body(text: String) -> String {
   }
 }
 
-/// Like `error_type_and_status`, for the text that `client.describe_error`
+/// Like `error_type_and_status`, for the text that `client.format_error`
 /// makes of a `Rejected` error.
 pub fn described_type_and_status(text: String) -> Result(#(String, Int), Nil) {
   case text {
@@ -221,23 +221,23 @@ pub fn described_type_and_status(text: String) -> Result(#(String, Int), Nil) {
   }
 }
 
-/// The error of `outcome` as the text of `client.describe_error`, for the
+/// The error of `outcome` as the text of `client.format_error`, for the
 /// tests that collect errors of more than one kind as text.
 pub fn as_text(
   outcome: Result(value, client.OpenSearchError),
 ) -> Result(value, String) {
-  map_error(outcome, client.describe_error)
+  map_error(outcome, client.format_error)
 }
 
 /// The error of `outcome` as the body of a `Rejected` error, and any other
-/// error as the text of `client.describe_error`.
+/// error as the text of `client.format_error`.
 pub fn rejected_body(
   outcome: Result(value, client.OpenSearchError),
 ) -> Result(value, String) {
   map_error(outcome, fn(error) {
     case error {
       client.Rejected(body:, ..) -> body
-      _ -> client.describe_error(error)
+      _ -> client.format_error(error)
     }
   })
 }
@@ -245,9 +245,9 @@ pub fn rejected_body(
 /// Stops the test run with a clear message when the cluster does not
 /// answer. Call it before the tests start.
 pub fn require_cluster() -> Nil {
-  case client.send_request(client(), Get, "/", "") {
+  case client.run_request(Get, "/", "", client()) {
     Ok(_) -> Nil
-    Error(error) -> stop_without_cluster(client.describe_error(error))
+    Error(error) -> stop_without_cluster(client.format_error(error))
   }
 }
 
@@ -266,20 +266,20 @@ fn unique_suffix() -> String
 fn halt(status: Int) -> Nil
 
 fn delete_index_if_present(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, String) {
-  case delete_index(opensearch, index) {
+  case delete_index(index, opensearch) {
     Ok(_) -> Ok(Nil)
     Error(client.Rejected(body:, ..)) -> accept_missing_index(body)
-    Error(error) -> Error(client.describe_error(error))
+    Error(error) -> Error(client.format_error(error))
   }
 }
 
 fn accept_missing_index(body: String) -> Result(Nil, String) {
   case error_type(body) {
     Ok("index_not_found_exception") -> Ok(Nil)
-    _ -> Error(body)
+    Ok(_) | Error(Nil) -> Error(body)
   }
 }
 

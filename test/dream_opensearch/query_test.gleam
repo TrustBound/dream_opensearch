@@ -12,9 +12,6 @@ pub fn tests() -> TestSuite {
   describe("dream_opensearch/query", [
     group("match_all", [
       it("returns match all query json", fn() {
-        // Arrange
-        // (no input)
-
         // Act
         let query_json = match_all()
 

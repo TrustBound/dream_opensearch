@@ -34,7 +34,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            books_about(opensearch, index, "gleam")
+            books_about(index, "gleam", opensearch)
           })
 
         // Assert
@@ -46,7 +46,7 @@ pub fn tests() -> TestSuite {
       }),
       it("books_about sends a match query on the title", fn() {
         // Act
-        let sent = sent_request(books_about(_, "books", "gleam"))
+        let sent = sent_request(books_about("books", "gleam", _))
 
         // Assert
         sent
@@ -59,7 +59,7 @@ pub fn tests() -> TestSuite {
         let answer =
           with_books(fn(opensearch, index) {
             use body <- try(
-              search(opensearch, index, match("title", "gleam"))
+              search(index, match("title", "gleam"), opensearch)
               |> as_text,
             )
             stable_body(body, index, "books", varying_fields)
@@ -79,7 +79,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            books_about(opensearch, index, "rust")
+            books_about(index, "rust", opensearch)
           })
 
         // Assert
@@ -92,7 +92,7 @@ pub fn tests() -> TestSuite {
     group("step 2: term", [
       it("books_by sends a term query on the author", fn() {
         // Act
-        let sent = sent_request(books_by(_, "books", "Jo Lee"))
+        let sent = sent_request(books_by("books", "Jo Lee", _))
 
         // Assert
         sent
@@ -104,7 +104,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            books_by(opensearch, index, "Jo Lee")
+            books_by(index, "Jo Lee", opensearch)
           })
 
         // Assert
@@ -123,7 +123,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            books_by(opensearch, index, "jo lee")
+            books_by(index, "jo lee", opensearch)
           })
 
         // Assert
@@ -136,7 +136,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            search_books(opensearch, index, term("title", "Programming Gleam"))
+            search_books(index, term("title", "Programming Gleam"), opensearch)
           })
 
         // Assert
@@ -149,7 +149,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            search_books(opensearch, index, term("in_stock", "false"))
+            search_books(index, term("in_stock", "false"), opensearch)
           })
 
         // Assert
@@ -162,7 +162,7 @@ pub fn tests() -> TestSuite {
     group("step 3: range", [
       it("books_published_between sends a range query on the year", fn() {
         // Act
-        let sent = sent_request(books_published_between(_, "books", 2020, 2024))
+        let sent = sent_request(books_published_between("books", 2020, 2024, _))
 
         // Assert
         sent
@@ -174,7 +174,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            books_published_between(opensearch, index, 2022, 2024)
+            books_published_between(index, 2022, 2024, opensearch)
           })
 
         // Assert
@@ -209,9 +209,9 @@ pub fn tests() -> TestSuite {
         let found =
           with_books(fn(opensearch, index) {
             search_books(
-              opensearch,
               index,
               in_stock_query("gleam", 2020, 1, 10),
+              opensearch,
             )
           })
 
@@ -226,10 +226,10 @@ pub fn tests() -> TestSuite {
         let found =
           with_books(fn(opensearch, index) {
             search_books(
-              opensearch,
               index,
               "{\"query\":{\"term\":{\"in_stock\":true}},\"from\":1,\"size\":1,"
                 <> "\"sort\":[{\"year\":{\"order\":\"desc\"}}]}",
+              opensearch,
             )
           })
 
@@ -245,11 +245,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found = {
           use opensearch, index <- with_index("books")
-          case books_about(opensearch, index, "gleam") {
-            Ok(_) -> Error("Expected a 404 for a missing index")
-            Error(text) ->
-              stable_body(described_body(text), index, "books", varying_fields)
-          }
+          get_missing_index(index, opensearch)
         }
 
         // Assert
@@ -263,9 +259,9 @@ pub fn tests() -> TestSuite {
         let found =
           with_books(fn(opensearch, index) {
             search_books(
-              opensearch,
               index,
               "{\"query\":{\"matches\":{\"title\":\"gleam\"}}}",
+              opensearch,
             )
           })
           |> map(fn(searched) {
@@ -289,11 +285,11 @@ pub fn tests() -> TestSuite {
           let notes =
             "{\"title\":\"Notes\",\"author\":\"Kim\",\"in_stock\":true}"
           use _ <- try(
-            document.index(opensearch, index, "9", notes)
+            document.index(index, "9", notes, opensearch)
             |> as_text,
           )
-          use Nil <- try(refresh(opensearch, index))
-          books_about(opensearch, index, "notes")
+          use Nil <- try(refresh(index, opensearch))
+          books_about(index, "notes", opensearch)
           |> map_error(starts_with(_, "Unexpected search response: {\"took\":"))
           |> Ok
         }
@@ -306,4 +302,12 @@ pub fn tests() -> TestSuite {
       }),
     ]),
   ])
+}
+
+fn get_missing_index(index, opensearch) {
+  case books_about(index, "gleam", opensearch) {
+    Ok(_) -> Error("Expected a 404 for a missing index")
+    Error(text) ->
+      stable_body(described_body(text), index, "books", varying_fields)
+  }
 }

@@ -3,7 +3,7 @@
 //// A small store of users in an index: save, find and delete.
 
 import dream_opensearch/client.{
-  type Client, type OpenSearchError, Rejected, describe_error, new, send_request,
+  type Client, type OpenSearchError, Rejected, format_error, new, run_request,
 }
 import dream_opensearch/document.{delete, search}
 import dream_opensearch/query.{match}
@@ -21,9 +21,9 @@ pub type User {
 /// Stores `user` under its ID in `index`. Saving the same ID again
 /// replaces the user.
 pub fn save_user(
-  opensearch: Client,
   index: String,
   user: User,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
   let body =
     object([
@@ -31,19 +31,19 @@ pub fn save_user(
       #("email", json.string(user.email)),
     ])
     |> to_string
-  document.index(opensearch, index, user.id, body)
+  document.index(index, user.id, body, opensearch)
   |> replace(Nil)
 }
 
 /// Finds the users whose name matches `name`, best match first.
 pub fn find_users_by_name(
-  opensearch: Client,
   index: String,
   name: String,
+  opensearch: Client,
 ) -> Result(List(User), String) {
   use body <- try(
-    search(opensearch, index, match("name", name))
-    |> map_error(describe_error),
+    search(index, match("name", name), opensearch)
+    |> map_error(format_error),
   )
   users_from_response(body)
 }
@@ -56,11 +56,11 @@ pub fn users_from_response(body: String) -> Result(List(User), String) {
 
 /// Deletes the user with `id`. A user that is not there is not an error.
 pub fn delete_user(
-  opensearch: Client,
   index: String,
   id: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  case delete(opensearch, index, id) {
+  case delete(index, id, opensearch) {
     Ok(_response) -> Ok(Nil)
     Error(Rejected(status: 404, body:)) -> ignore_not_found(body)
     Error(error) -> Error(error)
@@ -69,33 +69,33 @@ pub fn delete_user(
 
 /// Makes the documents indexed so far in `index` visible to search.
 pub fn refresh(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  send_request(opensearch, Post, "/" <> index <> "/_refresh", "")
+  run_request(Post, "/" <> index <> "/_refresh", "", opensearch)
   |> replace(Nil)
 }
 
 pub fn main() -> Nil {
   new("http://localhost:9200")
-  |> map_error(describe_error)
-  |> try(save_and_find(_, "users"))
+  |> map_error(format_error)
+  |> try(save_and_find("users", _))
   |> inspect
   |> println
 }
 
 /// Saves Alice, makes her visible to search, and finds her by name.
 pub fn save_and_find(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(List(User), String) {
   let alice = User(id: "123", name: "Alice", email: "alice@example.com")
   let saved = {
-    use Nil <- try(save_user(opensearch, index, alice))
-    refresh(opensearch, index)
+    use Nil <- try(save_user(index, alice, opensearch))
+    refresh(index, opensearch)
   }
-  use Nil <- try(map_error(saved, describe_error))
-  find_users_by_name(opensearch, index, "alice")
+  use Nil <- try(map_error(saved, format_error))
+  find_users_by_name(index, "alice", opensearch)
 }
 
 fn user_hit() -> Decoder(User) {
@@ -106,8 +106,9 @@ fn user_hit() -> Decoder(User) {
 }
 
 fn ignore_not_found(body: String) -> Result(Nil, OpenSearchError) {
-  case parse(body, at(["result"], decode.string)) {
-    Ok("not_found") -> Ok(Nil)
-    _ -> Error(Rejected(status: 404, body:))
+  // Keep the complete server rejection unless its body proves success.
+  case parse(body, at(["result"], decode.string)) == Ok("not_found") {
+    True -> Ok(Nil)
+    False -> Error(Rejected(status: 404, body:))
   }
 }

@@ -22,7 +22,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "a#b", "{}")
+        let _ = index("users", "a#b", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -35,7 +35,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "a/b", "{}")
+        let _ = index("users", "a/b", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -48,7 +48,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "a?b=1", "{}")
+        let _ = index("users", "a?b=1", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -61,7 +61,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "my id", "{}")
+        let _ = index("users", "my id", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -74,7 +74,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "café ☕", "{}")
+        let _ = index("users", "café ☕", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -87,7 +87,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "a%20b", "{}")
+        let _ = index("users", "a%20b", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -100,7 +100,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", "Az09-._~", "{}")
+        let _ = index("users", "Az09-._~", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -113,7 +113,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "users", ":@!$&'()*+,;[]", "{}")
+        let _ = index("users", ":@!$&'()*+,;[]", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -128,7 +128,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = delete(opensearch, "users", "a#b")
+        let _ = delete("users", "a#b", opensearch)
 
         // Assert
         request_line(server)
@@ -143,7 +143,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = index(opensearch, "my users", "1", "{}")
+        let _ = index("my users", "1", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -156,7 +156,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = search(opensearch, "a#b", "{}")
+        let _ = search("a#b", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -169,7 +169,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = delete(opensearch, "a/b", "1")
+        let _ = delete("a/b", "1", opensearch)
 
         // Assert
         request_line(server)
@@ -182,7 +182,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = create_index(opensearch, "a?b", "{}")
+        let _ = create_index("a?b", "{}", opensearch)
 
         // Assert
         request_line(server)
@@ -195,7 +195,7 @@ pub fn tests() -> TestSuite {
         let #(server, opensearch) = serve()
 
         // Act
-        let _ = delete_index(opensearch, "books*")
+        let _ = delete_index("books*", opensearch)
 
         // Assert
         request_line(server)

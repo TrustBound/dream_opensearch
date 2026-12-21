@@ -17,9 +17,9 @@ import dream_http_client/client.{
 } as http_client
 import dream_http_client/recorder.{Playback, stop}
 import dream_opensearch/client.{
-  InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut, Unavailable,
-  base_request, describe_error, from_request, opensearch_error_to_error,
-  send_request,
+  type OpenSearchError, InvalidResponseBody, InvalidUrl, NoRecording, Rejected,
+  TimedOut, Unavailable, base_request, create_from_request, format_error,
+  opensearch_error_to_error, run_request,
 }
 import dream_opensearch/document.{create_index}
 import dream_test/matchers.{be_equal, or_fail_with, should}
@@ -178,17 +178,17 @@ pub fn tests() -> TestSuite {
         |> or_fail_with("The reason names the problem, not the password")
       }),
     ]),
-    group("from_request", [
+    group("create_from_request", [
       it("keeps the headers of the base request", fn() {
         // Arrange
         let server = start(Respond(200, "{}"))
         let opensearch =
           local_base(server)
           |> add_header("x-trace", "abc")
-          |> from_request
+          |> create_from_request
 
         // Act
-        let _ = send_request(opensearch, Get, "/", "")
+        let _ = run_request(Get, "/", "", opensearch)
 
         // Assert
         await_request(server)
@@ -203,10 +203,10 @@ pub fn tests() -> TestSuite {
         let opensearch =
           local_base(server)
           |> add_header("Content-Type", "text/plain")
-          |> from_request
+          |> create_from_request
 
         // Act
-        let _ = send_request(opensearch, Get, "/", "")
+        let _ = run_request(Get, "/", "", opensearch)
 
         // Assert
         await_request(server)
@@ -221,10 +221,10 @@ pub fn tests() -> TestSuite {
         let opensearch =
           local_base(server)
           |> path("/opensearch/")
-          |> from_request
+          |> create_from_request
 
         // Act
-        let _ = send_request(opensearch, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", opensearch)
 
         // Assert
         await_request(server)
@@ -239,10 +239,10 @@ pub fn tests() -> TestSuite {
         let opensearch =
           local_base(server)
           |> query("pretty=true")
-          |> from_request
+          |> create_from_request
 
         // Act
-        let _ = send_request(opensearch, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", opensearch)
 
         // Assert
         await_request(server)
@@ -259,10 +259,10 @@ pub fn tests() -> TestSuite {
           let opensearch =
             local_base(server)
             |> query("pretty=true")
-            |> from_request
+            |> create_from_request
 
           // Act
-          let _ = send_request(opensearch, Get, "/users/_search?size=5", "")
+          let _ = run_request(Get, "/users/_search?size=5", "", opensearch)
 
           // Assert
           await_request(server)
@@ -278,10 +278,10 @@ pub fn tests() -> TestSuite {
         let opensearch =
           local_base(server)
           |> timeout(100)
-          |> from_request
+          |> create_from_request
 
         // Act
-        let result = send_request(opensearch, Get, "/", "")
+        let result = run_request(Get, "/", "", opensearch)
 
         // Assert
         result
@@ -295,7 +295,7 @@ pub fn tests() -> TestSuite {
           http_client.new()
           |> host("search.example.com")
           |> path("/opensearch/")
-          |> from_request
+          |> create_from_request
           |> base_request
 
         // Assert
@@ -305,7 +305,7 @@ pub fn tests() -> TestSuite {
         |> or_fail_with("The base request comes back")
       }),
     ]),
-    group("from_request with a recorder", [
+    group("create_from_request with a recorder", [
       it("sends a round trip through the recorder", fn() {
         // Act
         let trip = {
@@ -331,27 +331,20 @@ pub fn tests() -> TestSuite {
             recordings_directory,
             Playback,
           ))
-          let outcome = send_request(opensearch, Get, "/not_recorded", "")
+          let outcome = run_request(Get, "/not_recorded", "", opensearch)
           use Nil <- result.try(stop(started))
           Ok(outcome)
         }
 
         // Assert
         missed
-        |> result.map(
-          result.map_error(_, fn(error) {
-            case error {
-              NoRecording(method:, url:, ..) -> #(method, url)
-              _ -> #("", describe_error(error))
-            }
-          }),
-        )
+        |> result.map(result.map_error(_, get_recording_details))
         |> should
         |> be_equal(Ok(Error(#("GET", "http://localhost:9201/not_recorded"))))
         |> or_fail_with("Playback sends nothing for a request it does not know")
       }),
     ]),
-    group("describe_error", [
+    group("format_error", [
       it("describes each error on one line", fn() {
         // Arrange
         let errors = [
@@ -368,7 +361,7 @@ pub fn tests() -> TestSuite {
         ]
 
         // Act
-        let lines = map(errors, describe_error)
+        let lines = map(errors, format_error)
 
         // Assert
         lines
@@ -384,21 +377,21 @@ pub fn tests() -> TestSuite {
         |> or_fail_with("Each error has its line")
       }),
     ]),
-    group("send_request: the request it builds", [
+    group("run_request: the request it builds", [
       it("sends given method and path", fn() {
         // Arrange
         let server = start(Respond(200, "{}"))
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_doc/123", "")
+        let _ = run_request(Get, "/users/_doc/123", "", os_client)
 
         // Assert
         await_request(server)
         |> result.map(request_line)
         |> should
         |> be_equal(Ok(#("GET", "/users/_doc/123")))
-        |> or_fail_with("send_request sends given method and path")
+        |> or_fail_with("run_request sends given method and path")
       }),
       it("sends patch method", fn() {
         // Arrange
@@ -406,14 +399,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = send_request(os_client, Patch, "/users/_doc/1", "{}")
+        let _ = run_request(Patch, "/users/_doc/1", "{}", os_client)
 
         // Assert
         await_request(server)
         |> result.map(request_line)
         |> should
         |> be_equal(Ok(#("PATCH", "/users/_doc/1")))
-        |> or_fail_with("send_request sends patch method")
+        |> or_fail_with("run_request sends patch method")
       }),
       it("sends one json content type header", fn() {
         // Arrange
@@ -421,14 +414,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = send_request(os_client, Post, "/users/_search", "{}")
+        let _ = run_request(Post, "/users/_search", "{}", os_client)
 
         // Assert
         await_request(server)
         |> result.map(header_values(_, "content-type"))
         |> should
         |> be_equal(Ok(["application/json"]))
-        |> or_fail_with("send_request sends one json content type header")
+        |> or_fail_with("run_request sends one json content type header")
       }),
       it("sends body unchanged", fn() {
         // Arrange
@@ -437,7 +430,7 @@ pub fn tests() -> TestSuite {
         let body = "{\"name\":\"O'Brien \\\"Al\\\" \\\\ zoë 日本\",\n\"x\":1}"
 
         // Act
-        let _ = send_request(os_client, Put, "/users/_doc/1", body)
+        let _ = run_request(Put, "/users/_doc/1", body, os_client)
 
         // Assert
         await_request(server)
@@ -446,7 +439,7 @@ pub fn tests() -> TestSuite {
         |> be_equal(Ok(
           "{\"name\":\"O'Brien \\\"Al\\\" \\\\ zoë 日本\",\n\"x\":1}",
         ))
-        |> or_fail_with("send_request sends body unchanged")
+        |> or_fail_with("run_request sends body unchanged")
       }),
       it("with empty body sends empty body", fn() {
         // Arrange
@@ -454,14 +447,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = send_request(os_client, Delete, "/users", "")
+        let _ = run_request(Delete, "/users", "", os_client)
 
         // Assert
         await_request(server)
         |> result.map(request_body)
         |> should
         |> be_equal(Ok(""))
-        |> or_fail_with("send_request with empty body sends empty body")
+        |> or_fail_with("run_request with empty body sends empty body")
       }),
       it("sends one megabyte body unchanged", fn() {
         // Arrange
@@ -470,14 +463,14 @@ pub fn tests() -> TestSuite {
         let body = repeat("a", 1_048_576)
 
         // Act
-        let _ = send_request(os_client, Post, "/_bulk", body)
+        let _ = run_request(Post, "/_bulk", body, os_client)
 
         // Assert
         await_request(server)
         |> result.map(request_body)
         |> should
         |> be_equal(Ok(repeat("a", 1_048_576)))
-        |> or_fail_with("send_request sends one megabyte body unchanged")
+        |> or_fail_with("run_request sends one megabyte body unchanged")
       }),
       it("with trailing slash base url sends single slash path", fn() {
         // Arrange
@@ -485,7 +478,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server) <> "/")
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", os_client)
 
         // Assert
         await_request(server)
@@ -493,7 +486,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(#("GET", "/users/_search")))
         |> or_fail_with(
-          "send_request with trailing slash base url sends single slash path",
+          "run_request with trailing slash base url sends single slash path",
         )
       }),
       it("with base url path prefix prepends prefix", fn() {
@@ -502,16 +495,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server) <> "/opensearch")
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", os_client)
 
         // Assert
         await_request(server)
         |> result.map(request_line)
         |> should
         |> be_equal(Ok(#("GET", "/opensearch/users/_search")))
-        |> or_fail_with(
-          "send_request with base url path prefix prepends prefix",
-        )
+        |> or_fail_with("run_request with base url path prefix prepends prefix")
       }),
       it("with empty path requests root", fn() {
         // Arrange
@@ -519,14 +510,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = send_request(os_client, Get, "", "")
+        let _ = run_request(Get, "", "", os_client)
 
         // Assert
         await_request(server)
         |> result.map(request_line)
         |> should
         |> be_equal(Ok(#("GET", "/")))
-        |> or_fail_with("send_request with empty path requests root")
+        |> or_fail_with("run_request with empty path requests root")
       }),
       it("with https base url starts tls handshake", fn() {
         // Arrange
@@ -535,22 +526,22 @@ pub fn tests() -> TestSuite {
           client_for("https://127.0.0.1:" <> to_string(port(server)))
 
         // Act
-        let _ = send_request(os_client, Get, "/", "")
+        let _ = run_request(Get, "/", "", os_client)
 
         // Assert: 22 (0x16) is the TLS handshake record type of a ClientHello
         await_raw_bytes(server)
         |> result.try(slice(_, 0, 1))
         |> should
         |> be_equal(Ok(<<22>>))
-        |> or_fail_with("send_request with https base url starts tls handshake")
+        |> or_fail_with("run_request with https base url starts tls handshake")
       }),
     ]),
-    group("send_request: how it maps responses and failures", [
+    group("run_request: how it maps responses and failures", [
       it("with 200 returns ok body", fn() {
         // Act
         let result = {
           use body <- result.try(
-            send_request(opensearch_cluster.client(), Get, "/", "")
+            run_request(Get, "/", "", opensearch_cluster.client())
             |> as_text,
           )
           parse(body, at(["tagline"], decode.string))
@@ -561,14 +552,14 @@ pub fn tests() -> TestSuite {
         result
         |> should
         |> be_equal(Ok("The OpenSearch Project: https://opensearch.org/"))
-        |> or_fail_with("send_request with 200 returns ok body")
+        |> or_fail_with("run_request with 200 returns ok body")
       }),
       it("with 201 returns ok body", fn() {
         // Act
         let result = {
           use os_client, index <- with_index("users")
           use body <- result.try(
-            send_request(os_client, Put, "/" <> index <> "/_doc/1", "{}")
+            run_request(Put, "/" <> index <> "/_doc/1", "{}", os_client)
             |> as_text,
           )
           parse(body, at(["result"], decode.string))
@@ -579,7 +570,7 @@ pub fn tests() -> TestSuite {
         result
         |> should
         |> be_equal(Ok("created"))
-        |> or_fail_with("send_request with 201 returns ok body")
+        |> or_fail_with("run_request with 201 returns ok body")
       }),
       it("with 204 and empty body returns ok empty string", fn() {
         // Arrange
@@ -587,14 +578,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
         |> should
         |> be_equal(Ok(""))
         |> or_fail_with(
-          "send_request with 204 and empty body returns ok empty string",
+          "run_request with 204 and empty body returns ok empty string",
         )
       }),
       it("with 200 non json body returns ok body unchanged", fn() {
@@ -603,14 +594,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
         |> should
         |> be_equal(Ok("plain text, not JSON"))
         |> or_fail_with(
-          "send_request with 200 non json body returns ok body unchanged",
+          "run_request with 200 non json body returns ok body unchanged",
         )
       }),
       it("with 200 and a body that is not UTF-8 returns an error", fn() {
@@ -619,7 +610,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -633,7 +624,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -647,14 +638,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
         |> should
         |> be_equal(Ok("{\"name\":\"zoë 日本 🎉\"}"))
         |> or_fail_with(
-          "send_request with 200 unicode body returns ok body unchanged",
+          "run_request with 200 unicode body returns ok body unchanged",
         )
       }),
       it("with 399 returns ok body", fn() {
@@ -663,23 +654,23 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
         |> should
         |> be_equal(Ok("edge"))
-        |> or_fail_with("send_request with 399 returns ok body")
+        |> or_fail_with("run_request with 399 returns ok body")
       }),
       it("with 400 returns error body", fn() {
         // Act
         let result = {
           use os_client, index <- with_index("users")
           use _ <- result.try(
-            create_index(os_client, index, "{}")
+            create_index(index, "{}", os_client)
             |> as_text,
           )
-          send_request(os_client, Post, "/" <> index <> "/_search", "{")
+          run_request(Post, "/" <> index <> "/_search", "{", os_client)
           |> result.map_error(error_type_and_status)
           |> Ok
         }
@@ -688,18 +679,18 @@ pub fn tests() -> TestSuite {
         result
         |> should
         |> be_equal(Ok(Error(Ok(#("json_e_o_f_exception", 400)))))
-        |> or_fail_with("send_request with 400 returns error body")
+        |> or_fail_with("run_request with 400 returns error body")
       }),
       it("with 404 returns error body", fn() {
         // Act
         let result = {
           use os_client, index <- with_index("users")
           use _ <- result.try(
-            create_index(os_client, index, "{}")
+            create_index(index, "{}", os_client)
             |> as_text,
           )
           // The index name varies, so put the name of the test in its place
-          send_request(os_client, Get, "/" <> index <> "/_doc/9", "")
+          run_request(Get, "/" <> index <> "/_doc/9", "", os_client)
           |> rejected_body
           |> result.map_error(replace(_, index, "users"))
           |> Ok
@@ -711,7 +702,7 @@ pub fn tests() -> TestSuite {
         |> be_equal(
           Ok(Error("{\"_index\":\"users\",\"_id\":\"9\",\"found\":false}")),
         )
-        |> or_fail_with("send_request with 404 returns error body")
+        |> or_fail_with("run_request with 404 returns error body")
       }),
       it("with 500 returns error body", fn() {
         // Arrange
@@ -719,7 +710,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -727,7 +718,7 @@ pub fn tests() -> TestSuite {
         |> be_equal(
           Error(client.Rejected(status: 500, body: "{\"status\":500}")),
         )
-        |> or_fail_with("send_request with 500 returns error body")
+        |> or_fail_with("run_request with 500 returns error body")
       }),
       it("with 503 non json body returns error body", fn() {
         // Arrange
@@ -735,7 +726,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -743,9 +734,7 @@ pub fn tests() -> TestSuite {
         |> be_equal(
           Error(client.Rejected(status: 503, body: "Service Unavailable")),
         )
-        |> or_fail_with(
-          "send_request with 503 non json body returns error body",
-        )
+        |> or_fail_with("run_request with 503 non json body returns error body")
       }),
       it("with error status and empty body returns error empty string", fn() {
         // Arrange
@@ -753,14 +742,14 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
         |> should
         |> be_equal(Error(client.Rejected(status: 502, body: "")))
         |> or_fail_with(
-          "send_request with error status and empty body returns error empty string",
+          "run_request with error status and empty body returns error empty string",
         )
       }),
       it("when nothing listens returns connection error", fn() {
@@ -768,7 +757,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(unreachable_base_url())
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -777,18 +766,18 @@ pub fn tests() -> TestSuite {
           Error(client.Unavailable("Connection failed: Connection refused")),
         )
         |> or_fail_with(
-          "send_request when nothing listens returns connection error",
+          "run_request when nothing listens returns connection error",
         )
       }),
     ]),
-    group("send_request: credentials in the base URL", [
+    group("run_request: credentials in the base URL", [
       it("with user and password sends basic authorization", fn() {
         // Arrange
         let server = start(Respond(200, "{}"))
         let os_client = client_for(base_url_with_userinfo(server, "user:pass"))
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", os_client)
 
         // Assert: base64 of "user:pass"
         await_request(server)
@@ -796,7 +785,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(["Basic dXNlcjpwYXNz"]))
         |> or_fail_with(
-          "send_request with user and password sends basic authorization",
+          "run_request with user and password sends basic authorization",
         )
       }),
       it("with percent encoded at in password decodes it", fn() {
@@ -806,7 +795,7 @@ pub fn tests() -> TestSuite {
           client_for(base_url_with_userinfo(server, "user:p%40ss"))
 
         // Act
-        let _ = send_request(os_client, Get, "/", "")
+        let _ = run_request(Get, "/", "", os_client)
 
         // Assert: base64 of "user:p@ss"
         await_request(server)
@@ -814,7 +803,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(["Basic dXNlcjpwQHNz"]))
         |> or_fail_with(
-          "send_request with percent encoded at in password decodes it",
+          "run_request with percent encoded at in password decodes it",
         )
       }),
       it("with percent encoded colon and slash in password decodes them", fn() {
@@ -824,7 +813,7 @@ pub fn tests() -> TestSuite {
           client_for(base_url_with_userinfo(server, "user:p%40%3A%2Fss"))
 
         // Act
-        let _ = send_request(os_client, Get, "/", "")
+        let _ = run_request(Get, "/", "", os_client)
 
         // Assert: base64 of "user:p@:/ss"
         await_request(server)
@@ -832,7 +821,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(["Basic dXNlcjpwQDovc3M="]))
         |> or_fail_with(
-          "send_request with percent encoded colon and slash in password decodes them",
+          "run_request with percent encoded colon and slash in password decodes them",
         )
       }),
       it("with user and no password returns ok body", fn() {
@@ -841,15 +830,13 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url_with_userinfo(server, "user"))
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
         |> should
         |> be_equal(Ok("{}"))
-        |> or_fail_with(
-          "send_request with user and no password returns ok body",
-        )
+        |> or_fail_with("run_request with user and no password returns ok body")
       }),
       it("with user and no password sends empty password", fn() {
         // Arrange
@@ -857,7 +844,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url_with_userinfo(server, "user"))
 
         // Act
-        let _ = send_request(os_client, Get, "/", "")
+        let _ = run_request(Get, "/", "", os_client)
 
         // Assert: base64 of "user:"
         await_request(server)
@@ -865,7 +852,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(["Basic dXNlcjo="]))
         |> or_fail_with(
-          "send_request with user and no password sends empty password",
+          "run_request with user and no password sends empty password",
         )
       }),
       it("without credentials sends no authorization", fn() {
@@ -874,7 +861,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = send_request(os_client, Get, "/", "")
+        let _ = run_request(Get, "/", "", os_client)
 
         // Assert
         await_request(server)
@@ -882,7 +869,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok([]))
         |> or_fail_with(
-          "send_request without credentials sends no authorization",
+          "run_request without credentials sends no authorization",
         )
       }),
       it("with credentials keeps them out of the request line", fn() {
@@ -891,7 +878,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url_with_userinfo(server, "user:pass"))
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", os_client)
 
         // Assert
         await_request(server)
@@ -899,7 +886,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(#("GET", "/users/_search")))
         |> or_fail_with(
-          "send_request with credentials keeps them out of the request line",
+          "run_request with credentials keeps them out of the request line",
         )
       }),
       it("with credentials keeps them out of the host header", fn() {
@@ -909,7 +896,7 @@ pub fn tests() -> TestSuite {
         let expected_host = "127.0.0.1:" <> to_string(port(server))
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_search", "")
+        let _ = run_request(Get, "/users/_search", "", os_client)
 
         // Assert
         await_request(server)
@@ -917,7 +904,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok([expected_host]))
         |> or_fail_with(
-          "send_request with credentials keeps them out of the host header",
+          "run_request with credentials keeps them out of the host header",
         )
       }),
       it("with credentials and query string keeps query", fn() {
@@ -926,7 +913,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url_with_userinfo(server, "user:pass"))
 
         // Act
-        let _ = send_request(os_client, Get, "/users/_search?size=5", "")
+        let _ = run_request(Get, "/users/_search?size=5", "", os_client)
 
         // Assert
         await_request(server)
@@ -934,7 +921,7 @@ pub fn tests() -> TestSuite {
         |> should
         |> be_equal(Ok(#("GET", "/users/_search?size=5")))
         |> or_fail_with(
-          "send_request with credentials and query string keeps query",
+          "run_request with credentials and query string keeps query",
         )
       }),
       it("with credentials when nothing listens hides password", fn() {
@@ -945,7 +932,7 @@ pub fn tests() -> TestSuite {
           )
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -954,18 +941,18 @@ pub fn tests() -> TestSuite {
           Error(client.Unavailable("Connection failed: Connection refused")),
         )
         |> or_fail_with(
-          "send_request with credentials when nothing listens hides password",
+          "run_request with credentials when nothing listens hides password",
         )
       }),
     ]),
-    group("send_request: hosts it cannot reach", [
+    group("run_request: hosts it cannot reach", [
       it("with a host that does not resolve returns the lookup error", fn() {
         // Arrange: a base URL with no port; the .invalid top-level domain never
         // resolves (RFC 6761)
         let os_client = client_for("http://opensearch.invalid")
 
         // Act
-        let result = send_request(os_client, Get, "/", "")
+        let result = run_request(Get, "/", "", os_client)
 
         // Assert
         result
@@ -976,7 +963,7 @@ pub fn tests() -> TestSuite {
           )),
         )
         |> or_fail_with(
-          "send_request with a host that does not resolve returns the lookup error",
+          "run_request with a host that does not resolve returns the lookup error",
         )
       }),
     ]),
@@ -1126,15 +1113,15 @@ pub fn tests() -> TestSuite {
       it(
         "reports a missing document from a real server with the answer as its cause",
         fn() {
-          // Arrange and act
+          // Act
           let result = {
             use os_client, index <- with_index("users")
             use _ <- result.try(
-              create_index(os_client, index, "{}")
+              create_index(index, "{}", os_client)
               |> as_text,
             )
             // The index name varies, so put the name of the test in its place
-            case get_document(os_client, index, "9") {
+            case get_document(index, "9", os_client) {
               Error(NotFound(cause: Rejected(status:, body:), ..)) ->
                 Ok(
                   Error(Rejected(status:, body: replace(body, index, "users"))),
@@ -1161,4 +1148,11 @@ pub fn tests() -> TestSuite {
       ),
     ]),
   ])
+}
+
+fn get_recording_details(error: OpenSearchError) -> #(String, String) {
+  case error {
+    NoRecording(method:, url:, ..) -> #(method, url)
+    _ -> #("", format_error(error))
+  }
 }

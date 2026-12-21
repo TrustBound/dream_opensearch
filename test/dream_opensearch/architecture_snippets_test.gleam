@@ -2,7 +2,7 @@
 //// against the real OpenSearch of `opensearch_cluster`. Each test uses its
 //// own index and deletes it.
 
-import dream_opensearch/client.{send_request}
+import dream_opensearch/client.{run_request}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
@@ -34,11 +34,11 @@ pub fn tests() -> TestSuite {
       let stored = {
         use opensearch, index <- with_index("logs")
         use _ <- try(
-          index_log_entry(opensearch, index, "Started")
+          index_log_entry(index, "Started", opensearch)
           |> as_text,
         )
         use body <- try(
-          send_request(opensearch, Get, "/" <> index <> "/_doc/doc-id-123", "")
+          run_request(Get, "/" <> index <> "/_doc/doc-id-123", "", opensearch)
           |> as_text,
         )
         parse(body, at(["_source", "message"], decode.string))
@@ -56,7 +56,7 @@ pub fn tests() -> TestSuite {
       let answered = {
         use opensearch, index <- with_index("logs")
         // The index name varies, so put the name of the example in its place
-        index_log_entry(opensearch, index, "Started")
+        index_log_entry(index, "Started", opensearch)
         |> map(replace(_, index, "logs"))
         |> as_text
       }

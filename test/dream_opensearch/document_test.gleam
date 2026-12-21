@@ -38,7 +38,7 @@ pub fn tests() -> TestSuite {
 
         // Act
         let _ =
-          document.index(os_client, "users", "123", "{\"name\":\"Alice\"}")
+          document.index("users", "123", "{\"name\":\"Alice\"}", os_client)
 
         // Assert
         await_request(server)
@@ -54,7 +54,7 @@ pub fn tests() -> TestSuite {
 
         // Act
         let _ =
-          document.index(os_client, "users", "123", "{\"name\":\"Alice\"}")
+          document.index("users", "123", "{\"name\":\"Alice\"}", os_client)
 
         // Assert
         await_request(server)
@@ -68,7 +68,7 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("users")
           // The index name varies, so put the name of the test in its place
-          document.index(os_client, index, "123", "{\"name\":\"Alice\"}")
+          document.index(index, "123", "{\"name\":\"Alice\"}", os_client)
           |> result.map(replace(_, index, "users"))
           |> as_text
         }
@@ -85,10 +85,10 @@ pub fn tests() -> TestSuite {
         // Act
         let result =
           document.index(
-            opensearch_cluster.client(),
             "Users",
             "123",
             "{\"name\":\"Alice\"}",
+            opensearch_cluster.client(),
           )
 
         // Assert
@@ -108,7 +108,7 @@ pub fn tests() -> TestSuite {
 
         // Act
         let result =
-          document.index(os_client, "users", "123", "{\"name\":\"Alice\"}")
+          document.index("users", "123", "{\"name\":\"Alice\"}", os_client)
 
         // Assert
         result
@@ -124,7 +124,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = search(os_client, "users", "{\"query\":{\"match_all\":{}}}")
+        let _ = search("users", "{\"query\":{\"match_all\":{}}}", os_client)
 
         // Assert
         await_request(server)
@@ -139,7 +139,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = search(os_client, "users", "{\"query\":{\"match_all\":{}}}")
+        let _ = search("users", "{\"query\":{\"match_all\":{}}}", os_client)
 
         // Assert
         await_request(server)
@@ -153,11 +153,11 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("users")
           use _ <- result.try(
-            create_index(os_client, index, "{}")
+            create_index(index, "{}", os_client)
             |> as_text,
           )
           use body <- result.try(
-            search(os_client, index, "{\"query\":{\"match_all\":{}}}")
+            search(index, "{\"query\":{\"match_all\":{}}}", os_client)
             |> as_text,
           )
           parse(body, at(["hits", "total", "value"], int))
@@ -175,7 +175,7 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("users")
           // The index name varies, so put the name of the test in its place
-          search(os_client, index, "{\"query\":{\"match_all\":{}}}")
+          search(index, "{\"query\":{\"match_all\":{}}}", os_client)
           |> rejected_body
           |> result.map_error(replace(_, index, "users"))
           |> Ok
@@ -197,7 +197,7 @@ pub fn tests() -> TestSuite {
 
         // Act
         let result =
-          search(os_client, "users", "{\"query\":{\"match_all\":{}}}")
+          search("users", "{\"query\":{\"match_all\":{}}}", os_client)
 
         // Assert
         result
@@ -213,7 +213,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = delete(os_client, "users", "123")
+        let _ = delete("users", "123", os_client)
 
         // Assert
         await_request(server)
@@ -228,7 +228,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = delete(os_client, "users", "123")
+        let _ = delete("users", "123", os_client)
 
         // Assert
         await_request(server)
@@ -242,11 +242,11 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("users")
           use _ <- result.try(
-            document.index(os_client, index, "123", "{\"name\":\"Alice\"}")
+            document.index(index, "123", "{\"name\":\"Alice\"}", os_client)
             |> as_text,
           )
           // The index name varies, so put the name of the test in its place
-          delete(os_client, index, "123")
+          delete(index, "123", os_client)
           |> result.map(replace(_, index, "users"))
           |> as_text
         }
@@ -264,11 +264,11 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("users")
           use _ <- result.try(
-            create_index(os_client, index, "{}")
+            create_index(index, "{}", os_client)
             |> as_text,
           )
           // The index name varies, so put the name of the test in its place
-          delete(os_client, index, "123")
+          delete(index, "123", os_client)
           |> rejected_body
           |> result.map_error(replace(_, index, "users"))
           |> Ok
@@ -289,7 +289,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(unreachable_base_url())
 
         // Act
-        let result = delete(os_client, "users", "123")
+        let result = delete("users", "123", os_client)
 
         // Assert
         result
@@ -307,9 +307,9 @@ pub fn tests() -> TestSuite {
         // Act
         let _ =
           create_index(
-            os_client,
             "users",
             "{\"mappings\":{\"properties\":{\"name\":{\"type\":\"text\"}}}}",
+            os_client,
           )
 
         // Assert
@@ -327,9 +327,9 @@ pub fn tests() -> TestSuite {
         // Act
         let _ =
           create_index(
-            os_client,
             "users",
             "{\"mappings\":{\"properties\":{\"name\":{\"type\":\"text\"}}}}",
+            os_client,
           )
 
         // Assert
@@ -346,7 +346,7 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("users")
           // The index name varies, so put the name of the test in its place
-          create_index(os_client, index, "{}")
+          create_index(index, "{}", os_client)
           |> result.map(replace(_, index, "users"))
           |> as_text
         }
@@ -361,7 +361,7 @@ pub fn tests() -> TestSuite {
       }),
       it("with 400 returns error response body", fn() {
         // Act
-        let result = create_index(opensearch_cluster.client(), "Users", "{}")
+        let result = create_index("Users", "{}", opensearch_cluster.client())
 
         // Assert
         result
@@ -381,9 +381,9 @@ pub fn tests() -> TestSuite {
         // Act
         let result =
           create_index(
-            os_client,
             "users",
             "{\"mappings\":{\"properties\":{\"name\":{\"type\":\"text\"}}}}",
+            os_client,
           )
 
         // Assert
@@ -402,7 +402,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = delete_index(os_client, "old_index")
+        let _ = delete_index("old_index", os_client)
 
         // Assert
         await_request(server)
@@ -417,7 +417,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(base_url(server))
 
         // Act
-        let _ = delete_index(os_client, "old_index")
+        let _ = delete_index("old_index", os_client)
 
         // Assert
         await_request(server)
@@ -431,10 +431,10 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("old_index")
           use _ <- result.try(
-            create_index(os_client, index, "{}")
+            create_index(index, "{}", os_client)
             |> as_text,
           )
-          Ok(delete_index(os_client, index))
+          Ok(delete_index(index, os_client))
         }
 
         // Assert
@@ -448,7 +448,7 @@ pub fn tests() -> TestSuite {
         let result = {
           use os_client, index <- with_index("old_index")
           // The index name varies, so put the name of the test in its place
-          delete_index(os_client, index)
+          delete_index(index, os_client)
           |> rejected_body
           |> result.map_error(replace(_, index, "old_index"))
           |> Ok
@@ -469,7 +469,7 @@ pub fn tests() -> TestSuite {
         let os_client = client_for(unreachable_base_url())
 
         // Act
-        let result = delete_index(os_client, "old_index")
+        let result = delete_index("old_index", os_client)
 
         // Assert
         result
@@ -489,8 +489,8 @@ pub fn tests() -> TestSuite {
         // Act
         let _ =
           bulk(
-            os_client,
             "{\"index\":{\"_index\":\"users\",\"_id\":\"1\"}}\n{\"name\":\"Alice\"}\n",
+            os_client,
           )
 
         // Assert
@@ -508,8 +508,8 @@ pub fn tests() -> TestSuite {
         // Act
         let _ =
           bulk(
-            os_client,
             "{\"index\":{\"_index\":\"users\",\"_id\":\"1\"}}\n{\"name\":\"Alice\"}\n",
+            os_client,
           )
 
         // Assert
@@ -527,10 +527,10 @@ pub fn tests() -> TestSuite {
           use os_client, index <- with_index("users")
           use body <- result.try(
             bulk(
-              os_client,
               "{\"index\":{\"_index\":\""
                 <> index
                 <> "\",\"_id\":\"1\"}}\n{\"name\":\"Alice\"}\n",
+              os_client,
             )
             |> as_text,
           )
@@ -546,7 +546,7 @@ pub fn tests() -> TestSuite {
       }),
       it("with 400 returns error response body", fn() {
         // Act
-        let result = bulk(opensearch_cluster.client(), "{}")
+        let result = bulk("{}", opensearch_cluster.client())
 
         // Assert
         result
@@ -566,8 +566,8 @@ pub fn tests() -> TestSuite {
         // Act
         let result =
           bulk(
-            os_client,
             "{\"index\":{\"_index\":\"users\",\"_id\":\"1\"}}\n{\"name\":\"Alice\"}\n",
+            os_client,
           )
 
         // Assert

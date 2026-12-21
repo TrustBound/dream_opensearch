@@ -40,7 +40,7 @@ pub fn tests() -> TestSuite {
 
       // Act
       let retry =
-        delete(opensearch, "books", "1")
+        delete("books", "1", opensearch)
         |> map_error(worth_a_retry)
 
       // Assert
@@ -67,7 +67,7 @@ pub fn tests() -> TestSuite {
       let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let deleted = delete(opensearch, "books", "1")
+      let deleted = delete("books", "1", opensearch)
 
       // Assert
       deleted

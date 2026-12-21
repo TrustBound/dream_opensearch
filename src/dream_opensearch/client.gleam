@@ -6,21 +6,21 @@
 ////
 //// ## Quick Start
 ////
-//// ### Create a client and index a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_quick_start.gleam#L3-L15"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+//// ### Create a client and index a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_quick_start.gleam#L3-L15"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ////
 //// ```gleam
-//// import dream_opensearch/client.{type Client, type OpenSearchError}
+//// import dream_opensearch/client.{type Client, type OpenSearchError, new}
 //// import dream_opensearch/document
 ////
 //// pub fn create_client() -> Result(Client, OpenSearchError) {
-////   client.new("http://localhost:9200")
+////   new("http://localhost:9200")
 //// }
 ////
 //// pub fn index_alice(
-////   opensearch: Client,
 ////   index: String,
+////   opensearch: Client,
 //// ) -> Result(String, OpenSearchError) {
-////   document.index(opensearch, index, "123", "{\"name\":\"Alice\"}")
+////   document.index(index, "123", "{\"name\":\"Alice\"}", opensearch)
 //// }
 //// ```
 ////
@@ -28,7 +28,7 @@
 ////
 //// - `new` takes a base URL, such as `http://localhost:9200`. It checks the
 ////   URL one time and returns `Error(InvalidUrl(..))` when it cannot use it.
-//// - `from_request` takes a dream_http_client `ClientRequest`. Use it to set
+//// - `create_from_request` takes a dream_http_client `ClientRequest`. Use it to set
 ////   what a URL cannot hold: a timeout, a connection pool, a certificate
 ////   authority file, other headers, or a recorder for tests.
 ////
@@ -54,14 +54,14 @@
 //// ## Errors
 ////
 //// Every function returns `OpenSearchError` for a failure. Match on its
-//// variants to decide what to do, and use `describe_error` for a log line.
+//// variants to decide what to do, and use `format_error` for a log line.
 
 import dream_errors.{type Error, Conflict, Failed, Invalid, NotFound, Timeout}
 import dream_http_client/client.{
   type ClientRequest, type Header, type HttpResponse, type SendError,
   type TransportError, ConnectFailed, ConnectionError, Goaway, ProcessDown,
   RemoteClosed, RequestError, ResponseError, StreamReset, Unexpected, add_header,
-  get_headers, get_path, send, transport_error_to_string,
+  body_text, get_headers, get_path, send, transport_error_to_string,
 } as http_client
 import gleam/bit_array.{base64_encode, from_string}
 import gleam/http.{type Method, type Scheme, Http, Https}
@@ -76,10 +76,10 @@ import gleam/uri.{type Uri, parse, percent_decode}
 ///
 /// A connection to an OpenSearch cluster: the base request that every
 /// request of the client starts from. Make one with `new` or
-/// `from_request`, and read the base request with `base_request`.
+/// `create_from_request`, and read the base request with `base_request`.
 ///
 /// The type is opaque, so a `Client` always holds a base request that `new`
-/// or `from_request` made.
+/// or `create_from_request` made.
 pub opaque type Client {
   Client(base: ClientRequest)
 }
@@ -155,31 +155,33 @@ pub type OpenSearchError {
 ///
 /// ## See Also
 ///
-/// - `from_request`: makes a client from a dream_http_client request.
-/// - `send_request`: sends a request to the cluster of this client.
+/// - `create_from_request`: makes a client from a dream_http_client request.
+/// - `run_request`: sends a request to the cluster of this client.
 ///
 /// ## Example
 ///
-/// ### Create a client <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_new.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Create a client <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_new.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_opensearch/client.{type Client, type OpenSearchError}
+/// import dream_opensearch/client.{type Client, type OpenSearchError, new}
 ///
 /// pub fn create_local_client() -> Result(Client, OpenSearchError) {
-///   client.new("http://localhost:9200")
+///   new("http://localhost:9200")
 /// }
 ///
 /// pub fn create_client_with_credentials() -> Result(Client, OpenSearchError) {
-///   client.new("https://user:pass@search.example.com:9200")
+///   new("https://user:pass@search.example.com:9200")
 /// }
 /// ```
 pub fn new(base_url: String) -> Result(Client, OpenSearchError) {
-  use parsed <- try(parse(base_url) |> invalid_url("the URL cannot be parsed"))
+  use parsed <- try(
+    parse(base_url) |> handle_url_error("the URL cannot be parsed"),
+  )
   use scheme <- try(parse_scheme(parsed.scheme))
   use host <- try(
-    to_result(parsed.host, Nil) |> invalid_url("the URL has no host"),
+    to_result(parsed.host, Nil) |> handle_url_error("the URL has no host"),
   )
-  use Nil <- try(reject_query_and_fragment(parsed))
+  use Nil <- try(validate_url_parts(parsed))
   use authorization <- try(parse_authorization(parsed.userinfo))
   http_client.new()
   |> http_client.scheme(scheme)
@@ -187,7 +189,7 @@ pub fn new(base_url: String) -> Result(Client, OpenSearchError) {
   |> add_port(parsed.port)
   |> http_client.path(trim_trailing_slash(parsed.path))
   |> add_authorization(authorization)
-  |> from_request
+  |> create_from_request
   |> Ok
 }
 
@@ -217,25 +219,25 @@ pub fn new(base_url: String) -> Result(Client, OpenSearchError) {
 ///
 /// ## Example
 ///
-/// ### Create a client with a timeout and a recorder <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_from_request.gleam#L3-L16"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Create a client with a timeout and a recorder <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_from_request.gleam#L3-L16"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_http_client/client as http_client
+/// import dream_http_client/client.{host, new, port, scheme, timeout} as http_client
 /// import dream_http_client/recorder.{type Recorder}
-/// import dream_opensearch/client.{type Client}
-/// import gleam/http
+/// import dream_opensearch/client.{type Client, create_from_request}
+/// import gleam/http.{Http}
 ///
 /// pub fn create_recorded_client(recorder: Recorder) -> Client {
-///   http_client.new()
-///   |> http_client.scheme(http.Http)
-///   |> http_client.host("localhost")
-///   |> http_client.port(9201)
-///   |> http_client.timeout(5000)
+///   new()
+///   |> scheme(Http)
+///   |> host("localhost")
+///   |> port(9201)
+///   |> timeout(5000)
 ///   |> http_client.recorder(recorder)
-///   |> client.from_request
+///   |> create_from_request
 /// }
 /// ```
-pub fn from_request(base: ClientRequest) -> Client {
+pub fn create_from_request(base: ClientRequest) -> Client {
   Client(base: http_client.path(base, trim_trailing_slash(get_path(base))))
 }
 
@@ -250,14 +252,14 @@ pub fn from_request(base: ClientRequest) -> Client {
 ///
 /// ## Example
 ///
-/// ### Read the host of a client <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_base_request.gleam#L3-L8"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Read the host of a client <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_base_request.gleam#L3-L8"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_http_client/client as http_client
-/// import dream_opensearch/client.{type Client}
+/// import dream_http_client/client.{get_host} as _
+/// import dream_opensearch/client.{type Client, base_request}
 ///
 /// pub fn host_of(opensearch: Client) -> String {
-///   http_client.get_host(client.base_request(opensearch))
+///   get_host(base_request(opensearch))
 /// }
 /// ```
 pub fn base_request(client: Client) -> ClientRequest {
@@ -271,7 +273,7 @@ pub fn base_request(client: Client) -> ClientRequest {
 /// applications should use that module instead.
 ///
 /// The request starts from the base request of the client (see
-/// `from_request`) and has the header `content-type: application/json`.
+/// `create_from_request`) and has the header `content-type: application/json`.
 ///
 /// ## Parameters
 ///
@@ -314,30 +316,30 @@ pub fn base_request(client: Client) -> ClientRequest {
 ///
 /// ## See Also
 ///
-/// - `new` and `from_request`: create the client.
-/// - `describe_error`: turns an error into one line of text.
+/// - `new` and `create_from_request`: create the client.
+/// - `format_error`: turns an error into one line of text.
 /// - `dream_opensearch/document`: the operations built on this function.
 ///
 /// ## Example
 ///
-/// ### Get a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_send_request.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Get a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_send_request.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import gleam/http
+/// import dream_opensearch/client.{type Client, type OpenSearchError, run_request}
+/// import gleam/http.{Get}
 ///
 /// pub fn get_user(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
-///   client.send_request(opensearch, http.Get, "/" <> index <> "/_doc/123", "")
+///   run_request(Get, "/" <> index <> "/_doc/123", "", opensearch)
 /// }
 /// ```
-pub fn send_request(
-  client: Client,
+pub fn run_request(
   method: Method,
   path: String,
   body: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
   client.base
   |> build_request(method, path, body)
@@ -363,20 +365,20 @@ pub fn send_request(
 ///
 /// ## Example
 ///
-/// ### Log an error <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_describe_error.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Log an error <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_describe_error.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_opensearch/client.{type Client}
-/// import gleam/http
+/// import dream_opensearch/client.{type Client, format_error, run_request}
+/// import gleam/http.{Get}
 ///
 /// pub fn health_line(opensearch: Client) -> String {
-///   case client.send_request(opensearch, http.Get, "/_cluster/health", "") {
+///   case run_request(Get, "/_cluster/health", "", opensearch) {
 ///     Ok(_body) -> "OpenSearch is healthy"
-///     Error(error) -> client.describe_error(error)
+///     Error(error) -> format_error(error)
 ///   }
 /// }
 /// ```
-pub fn describe_error(error: OpenSearchError) -> String {
+pub fn format_error(error: OpenSearchError) -> String {
   case error {
     InvalidUrl(reason:) -> "Invalid OpenSearch URL: " <> reason
     Unavailable(reason:) -> "OpenSearch is unavailable: " <> reason
@@ -400,7 +402,7 @@ pub fn describe_error(error: OpenSearchError) -> String {
 ///
 /// Gives a `dream_errors.Error`, the error type that the Dream packages
 /// share, and keeps the `OpenSearchError` as the cause. The message is the
-/// text of `describe_error`: text for developers and logs, not for the
+/// text of `format_error`: text for developers and logs, not for the
 /// users of an app.
 ///
 /// ## Returns
@@ -416,29 +418,35 @@ pub fn describe_error(error: OpenSearchError) -> String {
 ///
 /// ## Example
 ///
-/// ### Read a document with the shared error <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_to_error.gleam#L3-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Read a document with the shared error <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_to_error.gleam#L3-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_errors.{type Error}
 /// import dream_opensearch/client.{
-///   type Client, type OpenSearchError, opensearch_error_to_error, send_request,
+///   type Client, type OpenSearchError, opensearch_error_to_error, run_request,
 /// }
 /// import gleam/http.{Get}
 /// import gleam/result.{map_error}
 ///
 /// pub fn get_document(
-///   opensearch: Client,
 ///   index: String,
 ///   id: String,
+///   opensearch: Client,
 /// ) -> Result(String, Error(OpenSearchError)) {
-///   send_request(opensearch, Get, "/" <> index <> "/_doc/" <> id, "")
+///   run_request(Get, "/" <> index <> "/_doc/" <> id, "", opensearch)
 ///   |> map_error(opensearch_error_to_error)
 /// }
 /// ```
 pub fn opensearch_error_to_error(
   error: OpenSearchError,
 ) -> Error(OpenSearchError) {
-  let message = describe_error(error)
+  get_shared_error(error, format_error(error))
+}
+
+fn get_shared_error(
+  error: OpenSearchError,
+  message: String,
+) -> Error(OpenSearchError) {
   case error {
     InvalidUrl(..) -> Invalid(message, error)
     Unavailable(..) -> dream_errors.Unavailable(message, error)
@@ -450,7 +458,7 @@ pub fn opensearch_error_to_error(
   }
 }
 
-fn invalid_url(
+fn handle_url_error(
   outcome: Result(value, Nil),
   reason: String,
 ) -> Result(value, OpenSearchError) {
@@ -465,7 +473,7 @@ fn parse_scheme(scheme: Option(String)) -> Result(Scheme, OpenSearchError) {
   }
 }
 
-fn reject_query_and_fragment(parsed: Uri) -> Result(Nil, OpenSearchError) {
+fn validate_url_parts(parsed: Uri) -> Result(Nil, OpenSearchError) {
   case parsed.query, parsed.fragment {
     None, None -> Ok(Nil)
     _, _ -> Error(InvalidUrl(reason: "the URL has a query or a fragment"))
@@ -486,8 +494,8 @@ fn parse_authorization(
     None -> Ok(None)
     Some(encoded_userinfo) ->
       encoded_userinfo
-      |> decode_credentials
-      |> map(basic_authorization)
+      |> parse_credentials
+      |> map(create_basic_authorization)
       |> map(Some)
   }
 }
@@ -495,7 +503,7 @@ fn parse_authorization(
 /// Splits `user:password` at the first `:` and percent-decodes both parts.
 /// A userinfo with no `:` is a user name with an empty password.
 /// The error never holds the user name or the password.
-fn decode_credentials(
+fn parse_credentials(
   encoded_userinfo: String,
 ) -> Result(#(String, String), OpenSearchError) {
   let #(encoded_user, encoded_password) =
@@ -503,14 +511,16 @@ fn decode_credentials(
     |> unwrap(#(encoded_userinfo, ""))
   let invalid_encoding =
     "the user name or password has invalid percent-encoding"
-  use user <- try(percent_decode(encoded_user) |> invalid_url(invalid_encoding))
+  use user <- try(
+    percent_decode(encoded_user) |> handle_url_error(invalid_encoding),
+  )
   use password <- try(
-    percent_decode(encoded_password) |> invalid_url(invalid_encoding),
+    percent_decode(encoded_password) |> handle_url_error(invalid_encoding),
   )
   Ok(#(user, password))
 }
 
-fn basic_authorization(credentials: #(String, String)) -> String {
+fn create_basic_authorization(credentials: #(String, String)) -> String {
   let #(user, password) = credentials
   "Basic " <> base64_encode(from_string(user <> ":" <> password), True)
 }
@@ -524,9 +534,9 @@ fn build_request(
   let #(api_path, query) = split_query(path)
   base
   |> http_client.method(method)
-  |> http_client.path(root_if_empty(get_path(base) <> api_path))
+  |> http_client.path(get_request_path(get_path(base) <> api_path))
   |> add_query(query)
-  |> http_client.headers(without_content_type(get_headers(base)))
+  |> http_client.headers(omit_content_type(get_headers(base)))
   |> add_header("content-type", "application/json")
   |> http_client.body(body)
 }
@@ -538,15 +548,19 @@ fn split_query(path: String) -> #(String, Option(String)) {
   }
 }
 
-fn root_if_empty(path: String) -> String {
+fn get_request_path(path: String) -> String {
   case path {
     "" -> "/"
     _ -> path
   }
 }
 
-fn without_content_type(headers: List(Header)) -> List(Header) {
-  filter(headers, fn(header) { lowercase(header.name) != "content-type" })
+fn omit_content_type(headers: List(Header)) -> List(Header) {
+  filter(headers, is_other_header)
+}
+
+fn is_other_header(header: Header) -> Bool {
+  lowercase(header.name) != "content-type"
 }
 
 fn add_port(request: ClientRequest, port: Option(Int)) -> ClientRequest {
@@ -577,9 +591,9 @@ fn response_to_result(
   response: Result(HttpResponse, SendError),
 ) -> Result(String, OpenSearchError) {
   case response {
-    Ok(response) -> body_text(response)
+    Ok(response) -> parse_response_body(response)
     Error(ResponseError(response: response)) ->
-      body_text(response) |> try(rejected(response.status, _))
+      parse_response_body(response) |> try(rejected(response.status, _))
     Error(RequestError(error: transport_error)) ->
       Error(from_transport_error(transport_error))
   }
@@ -591,8 +605,10 @@ fn rejected(status: Int, body: String) -> Result(String, OpenSearchError) {
 
 // OpenSearch answers with JSON, which is UTF-8. A body that is not UTF-8 has
 // no text form, so it is an error.
-fn body_text(response: HttpResponse) -> Result(String, OpenSearchError) {
-  http_client.body_text(response)
+fn parse_response_body(
+  response: HttpResponse,
+) -> Result(String, OpenSearchError) {
+  body_text(response)
   |> replace_error(InvalidResponseBody(status: response.status))
 }
 

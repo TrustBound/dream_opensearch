@@ -8,8 +8,8 @@ pub fn create_client() -> Result(Client, OpenSearchError) {
 }
 
 pub fn index_alice(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
-  document.index(opensearch, index, "123", "{\"name\":\"Alice\"}")
+  document.index(index, "123", "{\"name\":\"Alice\"}", opensearch)
 }

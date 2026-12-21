@@ -1,18 +1,18 @@
 //// Example for the `document.index` doc.
 
-import dream_opensearch/client.{type Client, describe_error}
+import dream_opensearch/client.{type Client, format_error}
 import dream_opensearch/document
 import gleam/json.{object, string, to_string}
 
-pub fn index_alice(opensearch: Client, index: String) -> String {
+pub fn index_alice(index: String, opensearch: Client) -> String {
   let user =
     object([
       #("name", string("Alice")),
       #("email", string("alice@example.com")),
     ])
 
-  case document.index(opensearch, index, "123", to_string(user)) {
+  case document.index(index, "123", to_string(user), opensearch) {
     Ok(_response) -> "Indexed successfully"
-    Error(error) -> "Error: " <> describe_error(error)
+    Error(error) -> "Error: " <> format_error(error)
   }
 }

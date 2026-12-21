@@ -10,7 +10,7 @@
 //// Each `text` block of the guide is a file in `test/outputs/`, and a test
 //// here compares it with the real output (see `guide_output`).
 
-import dream_opensearch/client.{Rejected, describe_error}
+import dream_opensearch/client.{Rejected, format_error}
 import dream_opensearch/document.{delete, search}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
@@ -63,7 +63,7 @@ pub fn tests() -> TestSuite {
           )
 
         // Act
-        let _saved = save_user(opensearch, "users", alice)
+        let _saved = save_user("users", alice, opensearch)
         let sent = {
           use request <- result.map(await_request(server))
           header_values(request, "authorization")
@@ -84,8 +84,8 @@ pub fn tests() -> TestSuite {
 
         // Act
         let saved = {
-          use index <- with_index_on(opensearch, "users")
-          Ok(save_user(opensearch, index, alice))
+          use index <- with_index_on("users", opensearch)
+          Ok(save_user(index, alice, opensearch))
         }
 
         // Assert
@@ -100,7 +100,7 @@ pub fn tests() -> TestSuite {
           secured_client(secured_base_url(), "admin", "not-the-password")
 
         // Act
-        let saved = save_user(opensearch, "users", alice)
+        let saved = save_user("users", alice, opensearch)
 
         // Assert
         saved
@@ -113,7 +113,7 @@ pub fn tests() -> TestSuite {
         let opensearch = client_for(secured_base_url())
 
         // Act
-        let found = find_users_by_name(opensearch, "users", "alice")
+        let found = find_users_by_name("users", "alice", opensearch)
 
         // Assert
         found
@@ -131,7 +131,7 @@ pub fn tests() -> TestSuite {
         let opensearch = client_for(opensearch_test_server.base_url(server))
 
         // Act
-        let _saved = save_user(opensearch, "users", alice)
+        let _saved = save_user("users", alice, opensearch)
         let sent = captured_request(server)
 
         // Assert
@@ -146,10 +146,10 @@ pub fn tests() -> TestSuite {
           use opensearch, index <- with_index("users")
           use body <- try(
             document.index(
-              opensearch,
               index,
               "123",
               "{\"name\":\"Alice\",\"email\":\"alice@example.com\"}",
+              opensearch,
             )
             |> as_text,
           )
@@ -170,10 +170,10 @@ pub fn tests() -> TestSuite {
         let stored = {
           use opensearch, index <- with_index("users")
           use Nil <- try(
-            save_user(opensearch, index, alice)
+            save_user(index, alice, opensearch)
             |> as_text,
           )
-          field_type(opensearch, index, "name")
+          field_type(index, "name", opensearch)
         }
 
         // Assert
@@ -188,11 +188,11 @@ pub fn tests() -> TestSuite {
           use opensearch, index <- with_index("users")
           let body = "{\"name\":\"Alice\",\"email\":\"alice@example.com\"}"
           use first <- try(
-            document.index(opensearch, index, "123", body)
+            document.index(index, "123", body, opensearch)
             |> as_text,
           )
           use second <- try(
-            document.index(opensearch, index, "123", body)
+            document.index(index, "123", body, opensearch)
             |> as_text,
           )
           [first, second]
@@ -213,10 +213,10 @@ pub fn tests() -> TestSuite {
         let found = {
           use opensearch, index <- with_index("users")
           use Nil <- try(
-            save_user(opensearch, index, alice)
+            save_user(index, alice, opensearch)
             |> as_text,
           )
-          find_users_by_name(opensearch, index, "alice")
+          find_users_by_name(index, "alice", opensearch)
         }
 
         // Assert
@@ -230,14 +230,14 @@ pub fn tests() -> TestSuite {
         let found = {
           use opensearch, index <- with_index("users")
           use Nil <- try(
-            save_user(opensearch, index, alice)
+            save_user(index, alice, opensearch)
             |> as_text,
           )
           use Nil <- try(
-            refresh(opensearch, index)
+            refresh(index, opensearch)
             |> as_text,
           )
-          find_users_by_name(opensearch, index, "alice")
+          find_users_by_name(index, "alice", opensearch)
         }
 
         // Assert
@@ -253,7 +253,7 @@ pub fn tests() -> TestSuite {
         let opensearch = client_for(opensearch_test_server.base_url(server))
 
         // Act
-        let _found = find_users_by_name(opensearch, "users", "alice")
+        let _found = find_users_by_name("users", "alice", opensearch)
         let sent = captured_request(server)
 
         // Assert
@@ -267,18 +267,18 @@ pub fn tests() -> TestSuite {
         let answer = {
           use opensearch, index <- with_index("users")
           use Nil <- try(
-            save_user(opensearch, index, alice)
+            save_user(index, alice, opensearch)
             |> as_text,
           )
           use Nil <- try(
-            refresh(opensearch, index)
+            refresh(index, opensearch)
             |> as_text,
           )
           use body <- try(
             search(
-              opensearch,
               index,
               "{\"query\":{\"match\":{\"name\":\"alice\"}}}",
+              opensearch,
             )
             |> as_text,
           )
@@ -298,7 +298,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found = {
           use opensearch, index <- with_index("users")
-          find_users_by_name(opensearch, index, "alice")
+          find_users_by_name(index, "alice", opensearch)
           |> map_error(described_type_and_status)
           |> Ok
         }
@@ -326,18 +326,18 @@ pub fn tests() -> TestSuite {
         let left = {
           use opensearch, index <- with_index("users")
           use Nil <- try(
-            save_user(opensearch, index, alice)
+            save_user(index, alice, opensearch)
             |> as_text,
           )
           use Nil <- try(
-            delete_user(opensearch, index, "123")
+            delete_user(index, "123", opensearch)
             |> as_text,
           )
           use Nil <- try(
-            refresh(opensearch, index)
+            refresh(index, opensearch)
             |> as_text,
           )
-          find_users_by_name(opensearch, index, "alice")
+          find_users_by_name(index, "alice", opensearch)
         }
 
         // Assert
@@ -350,8 +350,8 @@ pub fn tests() -> TestSuite {
         // Act
         let deleted = {
           use opensearch, index <- with_index("users")
-          use Nil <- try(create_empty_index(opensearch, index))
-          delete(opensearch, index, "123")
+          use Nil <- try(create_empty_index(index, opensearch))
+          delete(index, "123", opensearch)
           |> rejected_body
           |> map_error(result_and_version)
           |> Ok
@@ -370,23 +370,18 @@ pub fn tests() -> TestSuite {
           let answer = {
             use opensearch, index <- with_index("users")
             use Nil <- try(
-              save_user(opensearch, index, alice)
+              save_user(index, alice, opensearch)
               |> as_text,
             )
             use Nil <- try(
-              save_user(opensearch, index, alice)
+              save_user(index, alice, opensearch)
               |> as_text,
             )
             use _deleted <- try(
-              delete(opensearch, index, "123")
+              delete(index, "123", opensearch)
               |> as_text,
             )
-            case delete(opensearch, index, "123") {
-              Ok(body) -> Error("Expected a 404, got: " <> body)
-              Error(Rejected(body:, ..)) ->
-                stable_body(body, index, "users", varying_fields)
-              Error(error) -> Error(describe_error(error))
-            }
+            get_delete_failure(index, opensearch)
           }
 
           // Assert
@@ -403,8 +398,8 @@ pub fn tests() -> TestSuite {
         // Act
         let deleted = {
           use opensearch, index <- with_index("users")
-          use Nil <- try(create_empty_index(opensearch, index))
-          Ok(delete_user(opensearch, index, "123"))
+          use Nil <- try(create_empty_index(index, opensearch))
+          Ok(delete_user(index, "123", opensearch))
         }
 
         // Assert
@@ -417,7 +412,7 @@ pub fn tests() -> TestSuite {
         // Act
         let deleted = {
           use opensearch, index <- with_index("users")
-          delete_user(opensearch, index, "123")
+          delete_user(index, "123", opensearch)
           |> map_error(error_type_and_status)
           |> Ok
         }
@@ -434,7 +429,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found = {
           use opensearch, index <- with_index("users")
-          Ok(save_and_find(opensearch, index))
+          Ok(save_and_find(index, opensearch))
         }
 
         // Assert
@@ -447,7 +442,7 @@ pub fn tests() -> TestSuite {
         // Act
         let printed = {
           use opensearch, index <- with_index("users")
-          save_and_find(opensearch, index)
+          save_and_find(index, opensearch)
           |> inspected
           |> Ok
         }
@@ -469,7 +464,7 @@ pub fn tests() -> TestSuite {
         let opensearch = client_for(opensearch_test_server.base_url(server))
 
         // Act
-        let found = save_and_find(opensearch, "users")
+        let found = save_and_find("users", opensearch)
 
         // Assert
         [server, server, server]
@@ -492,4 +487,13 @@ pub fn tests() -> TestSuite {
       }),
     ]),
   ])
+}
+
+fn get_delete_failure(index, opensearch) {
+  case delete(index, "123", opensearch) {
+    Ok(body) -> Error("Expected a 404, got: " <> body)
+    Error(Rejected(body:, ..)) ->
+      stable_body(body, index, "users", varying_fields)
+    Error(error) -> Error(format_error(error))
+  }
 }

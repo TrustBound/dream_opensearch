@@ -6,29 +6,29 @@
 ////
 //// ## Quick Start
 ////
-//// ### Search with query builders <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_quick_start.gleam#L3-L23"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+//// ### Search with query builders <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_query_quick_start.gleam#L3-L23"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ////
 //// ```gleam
 //// import dream_opensearch/client.{type Client, type OpenSearchError}
-//// import dream_opensearch/document
-//// import dream_opensearch/query
+//// import dream_opensearch/document.{search}
+//// import dream_opensearch/query.{match, term}
 ////
 //// // Full-text search
 //// pub fn search_by_name(
-////   opensearch: Client,
 ////   index: String,
+////   opensearch: Client,
 //// ) -> Result(String, OpenSearchError) {
-////   let name_query = query.match("name", "Alice")
-////   document.search(opensearch, index, name_query)
+////   let name_query = match("name", "Alice")
+////   search(index, name_query, opensearch)
 //// }
 ////
 //// // Exact term match
 //// pub fn search_by_status(
-////   opensearch: Client,
 ////   index: String,
+////   opensearch: Client,
 //// ) -> Result(String, OpenSearchError) {
-////   let status_query = query.term("status", "active")
-////   document.search(opensearch, index, status_query)
+////   let status_query = term("status", "active")
+////   search(index, status_query, opensearch)
 //// }
 //// ```
 ////
@@ -36,24 +36,24 @@
 ////
 //// For complex queries, build the JSON manually using `gleam/json`:
 ////
-//// ### Build a custom query <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_custom.gleam#L3-L27"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+//// ### Build a custom query <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_query_custom.gleam#L3-L27"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ////
 //// ```gleam
-//// import gleam/json
+//// import gleam/json.{object, preprocessed_array, string, to_string}
 ////
 //// pub fn build_bool_query() -> String {
-////   json.object([
+////   object([
 ////     #(
 ////       "query",
-////       json.object([
+////       object([
 ////         #(
 ////           "bool",
-////           json.object([
+////           object([
 ////             #(
 ////               "must",
-////               json.preprocessed_array([
-////                 json.object([
-////                   #("match", json.object([#("name", json.string("Alice"))])),
+////               preprocessed_array([
+////                 object([
+////                   #("match", object([#("name", string("Alice"))])),
 ////                 ]),
 ////               ]),
 ////             ),
@@ -62,7 +62,7 @@
 ////       ]),
 ////     ),
 ////   ])
-////   |> json.to_string()
+////   |> to_string()
 //// }
 //// ```
 
@@ -84,19 +84,19 @@ import gleam/json.{object, string, to_string}
 ///
 /// ## Example
 ///
-/// ### Search all documents <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_match_all.gleam#L3-L13"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search all documents <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_query_match_all.gleam#L3-L13"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
-/// import dream_opensearch/query
+/// import dream_opensearch/document.{search}
+/// import dream_opensearch/query.{match_all}
 ///
 /// pub fn search_all_users(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
-///   let all_query = query.match_all()
-///   document.search(opensearch, index, all_query)
+///   let all_query = match_all()
+///   search(index, all_query, opensearch)
 /// }
 /// ```
 pub fn match_all() -> String {
@@ -126,20 +126,20 @@ pub fn match_all() -> String {
 ///
 /// ## Example
 ///
-/// ### Search for an exact value <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_term.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search for an exact value <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_query_term.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
-/// import dream_opensearch/query
+/// import dream_opensearch/document.{search}
+/// import dream_opensearch/query.{term}
 ///
 /// // Find all users with status "active"
 /// pub fn search_active_users(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
-///   let status_query = query.term("status", "active")
-///   document.search(opensearch, index, status_query)
+///   let status_query = term("status", "active")
+///   search(index, status_query, opensearch)
 /// }
 /// ```
 pub fn term(field: String, value: String) -> String {
@@ -177,20 +177,20 @@ pub fn term(field: String, value: String) -> String {
 ///
 /// ## Example
 ///
-/// ### Search a range <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_range.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search a range <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_query_range.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
-/// import dream_opensearch/query
+/// import dream_opensearch/document.{search}
+/// import dream_opensearch/query.{range}
 ///
 /// // Find products with price between 10 and 100
 /// pub fn search_products_by_price(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
-///   let price_query = query.range("price", "10", "100")
-///   document.search(opensearch, index, price_query)
+///   let price_query = range("price", "10", "100")
+///   search(index, price_query, opensearch)
 /// }
 /// ```
 pub fn range(field: String, gte: String, lte: String) -> String {
@@ -238,20 +238,20 @@ pub fn range(field: String, gte: String, lte: String) -> String {
 ///
 /// ## Example
 ///
-/// ### Search the text of a field <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_query_match.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search the text of a field <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_query_match.gleam#L3-L14"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
-/// import dream_opensearch/query
+/// import dream_opensearch/document.{search}
+/// import dream_opensearch/query.{match}
 ///
 /// // Search for users with "Alice" in the name field
 /// pub fn search_users_named_alice(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
-///   let name_query = query.match("name", "Alice")
-///   document.search(opensearch, index, name_query)
+///   let name_query = match("name", "Alice")
+///   search(index, name_query, opensearch)
 /// }
 /// ```
 pub fn match(field: String, text: String) -> String {
