@@ -5,11 +5,17 @@ All notable changes to `dream_opensearch` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.1.0] - Unreleased
+## [5.0.0] - Unreleased
+
+### Changed
+
+- Move the client last in all six document operations and in the low-level request. The [migration guide](docs/guides/upgrading.md) lists every old and new signature.
+- Rename `client.from_request` to `client.create_from_request`, `client.send_request` to `client.run_request` and `client.describe_error` to `client.format_error`.
+- Run Dream Standards with all rules in local checks and CI, including pull request checks on GitHub.
 
 ### Added
 
-- `client.opensearch_error_to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. `InvalidUrl` gives `Invalid`, `Unavailable` gives `Unavailable`, `TimedOut` gives `Timeout`, `Rejected` with status 404 gives `NotFound`, `Rejected` with status 409 gives `Conflict`, and every other error gives `Failed`. The message is the text of `describe_error`. Each error keeps the `OpenSearchError` as the cause, `NotFound` too.
+- `client.opensearch_error_to_error(error)` maps an `OpenSearchError` to `dream_errors.Error(OpenSearchError)`, the error type that the Dream packages share. `InvalidUrl` gives `Invalid`, `Unavailable` gives `Unavailable`, `TimedOut` gives `Timeout`, `Rejected` with status 404 gives `NotFound`, `Rejected` with status 409 gives `Conflict`, and every other error gives `Failed`. The message is the text of `format_error`. Each error keeps the `OpenSearchError` as the cause, `NotFound` too.
 - `dream_errors` (`>= 2.0.0 and < 3.0.0`) is a new dependency.
 
 ### Documentation
@@ -18,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Testing
 
-- 285 tests, 0 failed, 100% line coverage (134/134 lines of `src/`), in 19.7 seconds over one run, with the coverage report on. Apple M1 Max, 10 cores, 64 GB, macOS 27.2.1, OTP 29, Gleam 1.19.2, OpenSearch 2.19.1 in Docker on the same machine.
+- All 285 tests pass with 137/137 executable source lines covered.
 
 ## [4.0.0] - 2026-11-25
 

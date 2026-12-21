@@ -2,21 +2,18 @@
 ////
 //// Every builder returns a JSON string, so each test pins the whole string.
 
-import dream_opensearch/query
+import dream_opensearch/query.{match, match_all, range, term}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
-import gleam/string
+import gleam/string.{repeat}
 
 pub fn tests() -> TestSuite {
   describe("dream_opensearch/query", [
     group("match_all", [
       it("returns match all query json", fn() {
-        // Arrange
-        // (no input)
-
         // Act
-        let query_json = query.match_all()
+        let query_json = match_all()
 
         // Assert
         query_json
@@ -32,7 +29,7 @@ pub fn tests() -> TestSuite {
         let value = "published"
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -46,7 +43,7 @@ pub fn tests() -> TestSuite {
         let value = ""
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -60,7 +57,7 @@ pub fn tests() -> TestSuite {
         let value = "say \"hi\" \\ bye"
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -76,7 +73,7 @@ pub fn tests() -> TestSuite {
         let value = "x"
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -90,7 +87,7 @@ pub fn tests() -> TestSuite {
         let value = "line1\nline2\ttab\u{0001}"
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -108,7 +105,7 @@ pub fn tests() -> TestSuite {
         let value = "zoë 日本 🎉"
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -122,7 +119,7 @@ pub fn tests() -> TestSuite {
         let value = "\"},\"match_all\":{\""
 
         // Act
-        let query_json = query.term(field, value)
+        let query_json = term(field, value)
 
         // Assert
         query_json
@@ -134,18 +131,16 @@ pub fn tests() -> TestSuite {
       }),
       it("with very long value keeps whole value", fn() {
         // Arrange
-        let value = string.repeat("x", 100_000)
+        let value = repeat("x", 100_000)
 
         // Act
-        let query_json = query.term("f", value)
+        let query_json = term("f", value)
 
         // Assert
         query_json
         |> should
         |> be_equal(
-          "{\"query\":{\"term\":{\"f\":\""
-          <> string.repeat("x", 100_000)
-          <> "\"}}}",
+          "{\"query\":{\"term\":{\"f\":\"" <> repeat("x", 100_000) <> "\"}}}",
         )
         |> or_fail_with("term with very long value keeps whole value")
       }),
@@ -158,7 +153,7 @@ pub fn tests() -> TestSuite {
         let lte = "100"
 
         // Act
-        let query_json = query.range(field, gte, lte)
+        let query_json = range(field, gte, lte)
 
         // Assert
         query_json
@@ -175,7 +170,7 @@ pub fn tests() -> TestSuite {
         let lte = "now"
 
         // Act
-        let query_json = query.range(field, gte, lte)
+        let query_json = range(field, gte, lte)
 
         // Assert
         query_json
@@ -192,7 +187,7 @@ pub fn tests() -> TestSuite {
         let lte = ""
 
         // Act
-        let query_json = query.range(field, gte, lte)
+        let query_json = range(field, gte, lte)
 
         // Assert
         query_json
@@ -209,7 +204,7 @@ pub fn tests() -> TestSuite {
         let lte = "c\nd"
 
         // Act
-        let query_json = query.range(field, gte, lte)
+        let query_json = range(field, gte, lte)
 
         // Assert
         query_json
@@ -226,7 +221,7 @@ pub fn tests() -> TestSuite {
         let lte = "ω🎉"
 
         // Act
-        let query_json = query.range(field, gte, lte)
+        let query_json = range(field, gte, lte)
 
         // Assert
         query_json
@@ -244,7 +239,7 @@ pub fn tests() -> TestSuite {
         let text = "hello world"
 
         // Act
-        let query_json = query.match(field, text)
+        let query_json = match(field, text)
 
         // Assert
         query_json
@@ -258,7 +253,7 @@ pub fn tests() -> TestSuite {
         let text = ""
 
         // Act
-        let query_json = query.match(field, text)
+        let query_json = match(field, text)
 
         // Assert
         query_json
@@ -272,7 +267,7 @@ pub fn tests() -> TestSuite {
         let text = "he said \"no\"\\\nthen left"
 
         // Act
-        let query_json = query.match(field, text)
+        let query_json = match(field, text)
 
         // Assert
         query_json
@@ -288,7 +283,7 @@ pub fn tests() -> TestSuite {
         let text = "café 東京 🎉"
 
         // Act
-        let query_json = query.match(field, text)
+        let query_json = match(field, text)
 
         // Assert
         query_json

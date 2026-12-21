@@ -65,38 +65,38 @@ Every failure is a value you match on. [Read more](https://github.com/TrustBound
 
 ## A Quick Example
 
-### Index, search and delete a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/readme_quick_start.gleam#L5-L34"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a> <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/docs/guides/getting-started.md#index-search-and-delete-a-document-"><img align="right" alt="Guide: Getting started" title="Guide: Getting started" src="https://img.shields.io/badge/%F0%9F%93%96_read-guide-blue.svg?style=flat-square"></a>
+### Index, search and delete a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/readme_quick_start.gleam#L5-L34"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a> <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/docs/guides/getting-started.md#index-search-and-delete-a-document-"><img align="right" alt="Guide: Getting started" title="Guide: Getting started" src="https://img.shields.io/badge/%F0%9F%93%96_read-guide-blue.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{type Client, type OpenSearchError}
-import dream_opensearch/document
-import dream_opensearch/query
-import gleam/json
+import dream_opensearch/client.{type Client, type OpenSearchError, new}
+import dream_opensearch/document.{delete, index, search}
+import dream_opensearch/query.{match}
+import gleam/json.{object, string, to_string}
 
 // Create client
 pub fn create_client() -> Result(Client, OpenSearchError) {
-  client.new("http://localhost:9200")
+  new("http://localhost:9200")
 }
 
 // Index a document
 pub fn index_alice(opensearch: Client) -> Result(String, OpenSearchError) {
   let user =
-    json.object([
-      #("name", json.string("Alice")),
-      #("email", json.string("alice@example.com")),
+    object([
+      #("name", string("Alice")),
+      #("email", string("alice@example.com")),
     ])
-  document.index(opensearch, "users", "123", json.to_string(user))
+  index("users", "123", to_string(user), opensearch)
 }
 
 // Search documents
 pub fn search_for_alice(opensearch: Client) -> Result(String, OpenSearchError) {
-  let search_query = query.match("name", "Alice")
-  document.search(opensearch, "users", search_query)
+  let search_query = match("name", "Alice")
+  search("users", search_query, opensearch)
 }
 
 // Delete document
 pub fn delete_alice(opensearch: Client) -> Result(String, OpenSearchError) {
-  document.delete(opensearch, "users", "123")
+  delete("users", "123", opensearch)
 }
 ```
 

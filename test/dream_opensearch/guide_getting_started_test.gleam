@@ -10,8 +10,8 @@
 //// Each `text` block of the guide is a file in `test/outputs/`, and a test
 //// here compares it with the real output (see `guide_output`).
 
-import dream_opensearch/client
-import dream_opensearch/document
+import dream_opensearch/client.{Rejected, format_error}
+import dream_opensearch/document.{delete, search}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
@@ -19,22 +19,31 @@ import fixtures/guide_getting_started_fixture.{
   alice, base_url, captured_request, create_empty_index, field_type,
   labelled_users, result_and_version, varying_fields,
 }
-import fixtures/guide_output
-import fixtures/guide_responses
-import fixtures/opensearch_cluster
-import fixtures/opensearch_test_server.{Respond}
+import fixtures/guide_output.{file, inspected, lines, stable_body, stable_file}
+import fixtures/guide_responses.{alice_found, refreshed, user_indexed}
+import fixtures/opensearch_cluster.{
+  as_text, client_for, described_type_and_status, error_type_and_status,
+  rejected_body, secured_admin_password, secured_base_url, with_index,
+  with_index_on,
+}
+import fixtures/opensearch_test_server.{
+  Respond, await_request, header_values, start, start_sequence,
+}
 import gleam/list
-import gleam/result
-import gleam/string
-import snippets/guide_getting_started_connect
-import snippets/guide_getting_started_user_store
+import gleam/result.{all, map_error, try}
+import gleam/string.{concat}
+import snippets/guide_getting_started_connect.{local_client, secured_client}
+import snippets/guide_getting_started_user_store.{
+  delete_user, find_users_by_name, refresh, save_and_find, save_user,
+  users_from_response,
+}
 
 pub fn tests() -> TestSuite {
   describe("getting started guide", [
     group("step 1: connect", [
       it("local_client points to localhost 9200", fn() {
         // Act
-        let opensearch = guide_getting_started_connect.local_client()
+        let opensearch = local_client()
 
         // Assert
         opensearch
@@ -45,51 +54,38 @@ pub fn tests() -> TestSuite {
       }),
       it("secured_client sends the user name and password in Base64", fn() {
         // Arrange
-        let server = opensearch_test_server.start(Respond(201, "{}"))
+        let server = start(Respond(201, "{}"))
         let assert Ok(opensearch) =
-          guide_getting_started_connect.secured_client(
+          secured_client(
             opensearch_test_server.base_url(server),
             "admin",
             "p@ss:w/rd",
           )
 
         // Act
-        let _saved =
-          guide_getting_started_user_store.save_user(opensearch, "users", alice)
+        let _saved = save_user("users", alice, opensearch)
         let sent = {
-          use request <- result.map(opensearch_test_server.await_request(server))
-          opensearch_test_server.header_values(request, "authorization")
-          |> list.map(fn(value) {
-            guide_output.lines("authorization: " <> value)
-          })
-          |> string.concat
+          use request <- result.map(await_request(server))
+          header_values(request, "authorization")
+          |> list.map(fn(value) { lines("authorization: " <> value) })
+          |> concat
         }
 
         // Assert
         sent
         |> should
-        |> be_equal(
-          Ok(guide_output.file("guide_getting_started_authorization")),
-        )
+        |> be_equal(Ok(file("guide_getting_started_authorization")))
         |> or_fail_with("Expected one Basic header for admin:p@ss:w/rd")
       }),
       it("secured_client saves a user on a secured cluster", fn() {
         // Arrange
         let assert Ok(opensearch) =
-          guide_getting_started_connect.secured_client(
-            opensearch_cluster.secured_base_url(),
-            "admin",
-            opensearch_cluster.secured_admin_password,
-          )
+          secured_client(secured_base_url(), "admin", secured_admin_password)
 
         // Act
         let saved = {
-          use index <- opensearch_cluster.with_index_on(opensearch, "users")
-          Ok(guide_getting_started_user_store.save_user(
-            opensearch,
-            index,
-            alice,
-          ))
+          use index <- with_index_on("users", opensearch)
+          Ok(save_user(index, alice, opensearch))
         }
 
         // Assert
@@ -101,34 +97,23 @@ pub fn tests() -> TestSuite {
       it("a wrong password gets Unauthorized from a secured cluster", fn() {
         // Arrange
         let assert Ok(opensearch) =
-          guide_getting_started_connect.secured_client(
-            opensearch_cluster.secured_base_url(),
-            "admin",
-            "not-the-password",
-          )
+          secured_client(secured_base_url(), "admin", "not-the-password")
 
         // Act
-        let saved =
-          guide_getting_started_user_store.save_user(opensearch, "users", alice)
+        let saved = save_user("users", alice, opensearch)
 
         // Assert
         saved
         |> should
-        |> be_equal(Error(client.Rejected(status: 401, body: "Unauthorized")))
+        |> be_equal(Error(Rejected(status: 401, body: "Unauthorized")))
         |> or_fail_with("A 401 should come back as its plain text body")
       }),
       it("no credentials get Unauthorized from a secured cluster", fn() {
         // Arrange
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_cluster.secured_base_url())
+        let opensearch = client_for(secured_base_url())
 
         // Act
-        let found =
-          guide_getting_started_user_store.find_users_by_name(
-            opensearch,
-            "users",
-            "alice",
-          )
+        let found = find_users_by_name("users", "alice", opensearch)
 
         // Assert
         found
@@ -142,45 +127,39 @@ pub fn tests() -> TestSuite {
     group("step 2: save a user", [
       it("save_user sends the user to PUT /<index>/_doc/<id>", fn() {
         // Arrange
-        let server =
-          opensearch_test_server.start(Respond(
-            201,
-            guide_responses.user_indexed,
-          ))
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_test_server.base_url(server))
+        let server = start(Respond(201, user_indexed))
+        let opensearch = client_for(opensearch_test_server.base_url(server))
 
         // Act
-        let _saved =
-          guide_getting_started_user_store.save_user(opensearch, "users", alice)
+        let _saved = save_user("users", alice, opensearch)
         let sent = captured_request(server)
 
         // Assert
         sent
         |> should
-        |> be_equal(Ok(guide_output.file("guide_getting_started_save_request")))
+        |> be_equal(Ok(file("guide_getting_started_save_request")))
         |> or_fail_with("Expected the request that the guide shows")
       }),
       it("OpenSearch answers the first save with result created", fn() {
         // Act
         let answer = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use body <- result.try(
+          use opensearch, index <- with_index("users")
+          use body <- try(
             document.index(
-              opensearch,
               index,
               "123",
               "{\"name\":\"Alice\",\"email\":\"alice@example.com\"}",
+              opensearch,
             )
-            |> opensearch_cluster.as_text,
+            |> as_text,
           )
-          guide_output.stable_body(body, index, "users", varying_fields)
+          stable_body(body, index, "users", varying_fields)
         }
 
         // Assert
         answer
         |> should
-        |> be_equal(guide_output.stable_file(
+        |> be_equal(stable_file(
           "guide_getting_started_save_response",
           varying_fields,
         ))
@@ -189,12 +168,12 @@ pub fn tests() -> TestSuite {
       it("save_user creates the index on the first write", fn() {
         // Act
         let stored = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(
-            guide_getting_started_user_store.save_user(opensearch, index, alice)
-            |> opensearch_cluster.as_text,
+          use opensearch, index <- with_index("users")
+          use Nil <- try(
+            save_user(index, alice, opensearch)
+            |> as_text,
           )
-          field_type(opensearch, index, "name")
+          field_type(index, "name", opensearch)
         }
 
         // Assert
@@ -206,19 +185,19 @@ pub fn tests() -> TestSuite {
       it("indexing the same ID twice creates, then updates", fn() {
         // Act
         let outcomes = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
+          use opensearch, index <- with_index("users")
           let body = "{\"name\":\"Alice\",\"email\":\"alice@example.com\"}"
-          use first <- result.try(
-            document.index(opensearch, index, "123", body)
-            |> opensearch_cluster.as_text,
+          use first <- try(
+            document.index(index, "123", body, opensearch)
+            |> as_text,
           )
-          use second <- result.try(
-            document.index(opensearch, index, "123", body)
-            |> opensearch_cluster.as_text,
+          use second <- try(
+            document.index(index, "123", body, opensearch)
+            |> as_text,
           )
           [first, second]
           |> list.map(result_and_version)
-          |> result.all
+          |> all
         }
 
         // Assert
@@ -232,16 +211,12 @@ pub fn tests() -> TestSuite {
       it("a search right after the save finds nobody", fn() {
         // Act
         let found = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(
-            guide_getting_started_user_store.save_user(opensearch, index, alice)
-            |> opensearch_cluster.as_text,
+          use opensearch, index <- with_index("users")
+          use Nil <- try(
+            save_user(index, alice, opensearch)
+            |> as_text,
           )
-          guide_getting_started_user_store.find_users_by_name(
-            opensearch,
-            index,
-            "alice",
-          )
+          find_users_by_name(index, "alice", opensearch)
         }
 
         // Assert
@@ -253,80 +228,67 @@ pub fn tests() -> TestSuite {
       it("find_users_by_name finds Alice after a refresh", fn() {
         // Act
         let found = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(
-            guide_getting_started_user_store.save_user(opensearch, index, alice)
-            |> opensearch_cluster.as_text,
+          use opensearch, index <- with_index("users")
+          use Nil <- try(
+            save_user(index, alice, opensearch)
+            |> as_text,
           )
-          use Nil <- result.try(
-            guide_getting_started_user_store.refresh(opensearch, index)
-            |> opensearch_cluster.as_text,
+          use Nil <- try(
+            refresh(index, opensearch)
+            |> as_text,
           )
-          guide_getting_started_user_store.find_users_by_name(
-            opensearch,
-            index,
-            "alice",
-          )
+          find_users_by_name(index, "alice", opensearch)
         }
 
         // Assert
         found
         |> labelled_users
         |> should
-        |> be_equal(guide_output.file("guide_getting_started_found_users"))
+        |> be_equal(file("guide_getting_started_found_users"))
         |> or_fail_with("alice should match Alice")
       }),
       it("find_users_by_name sends a match query to the search endpoint", fn() {
         // Arrange
-        let server =
-          opensearch_test_server.start(Respond(200, guide_responses.alice_found))
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_test_server.base_url(server))
+        let server = start(Respond(200, alice_found))
+        let opensearch = client_for(opensearch_test_server.base_url(server))
 
         // Act
-        let _found =
-          guide_getting_started_user_store.find_users_by_name(
-            opensearch,
-            "users",
-            "alice",
-          )
+        let _found = find_users_by_name("users", "alice", opensearch)
         let sent = captured_request(server)
 
         // Assert
         sent
         |> should
-        |> be_equal(
-          Ok(guide_output.file("guide_getting_started_search_request")),
-        )
+        |> be_equal(Ok(file("guide_getting_started_search_request")))
         |> or_fail_with("Expected the request that the guide shows")
       }),
       it("OpenSearch answers the search with Alice under hits.hits", fn() {
         // Act
         let answer = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(
-            guide_getting_started_user_store.save_user(opensearch, index, alice)
-            |> opensearch_cluster.as_text,
+          use opensearch, index <- with_index("users")
+          use Nil <- try(
+            save_user(index, alice, opensearch)
+            |> as_text,
           )
-          use Nil <- result.try(
-            guide_getting_started_user_store.refresh(opensearch, index)
-            |> opensearch_cluster.as_text,
+          use Nil <- try(
+            refresh(index, opensearch)
+            |> as_text,
           )
-          use body <- result.try(
-            document.search(
-              opensearch,
+          use body <- try(
+            search(
               index,
               "{\"query\":{\"match\":{\"name\":\"alice\"}}}",
+              opensearch,
             )
-            |> opensearch_cluster.as_text,
+            |> as_text,
           )
-          guide_output.stable_body(body, index, "users", varying_fields)
+          stable_body(body, index, "users", varying_fields)
         }
 
         // Assert
         answer
         |> should
-        |> be_equal(guide_output.stable_file(
+        |> be_equal(stable_file(
           "guide_getting_started_search_response",
           varying_fields,
         ))
@@ -335,13 +297,9 @@ pub fn tests() -> TestSuite {
       it("find_users_by_name returns the 404 of a missing index", fn() {
         // Act
         let found = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          guide_getting_started_user_store.find_users_by_name(
-            opensearch,
-            index,
-            "alice",
-          )
-          |> result.map_error(opensearch_cluster.described_type_and_status)
+          use opensearch, index <- with_index("users")
+          find_users_by_name(index, "alice", opensearch)
+          |> map_error(described_type_and_status)
           |> Ok
         }
 
@@ -353,7 +311,7 @@ pub fn tests() -> TestSuite {
       }),
       it("users_from_response names a body it cannot read", fn() {
         // Act
-        let users = guide_getting_started_user_store.users_from_response("{}")
+        let users = users_from_response("{}")
 
         // Assert
         users
@@ -366,28 +324,20 @@ pub fn tests() -> TestSuite {
       it("delete_user deletes the document of the user", fn() {
         // Act
         let left = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(
-            guide_getting_started_user_store.save_user(opensearch, index, alice)
-            |> opensearch_cluster.as_text,
+          use opensearch, index <- with_index("users")
+          use Nil <- try(
+            save_user(index, alice, opensearch)
+            |> as_text,
           )
-          use Nil <- result.try(
-            guide_getting_started_user_store.delete_user(
-              opensearch,
-              index,
-              "123",
-            )
-            |> opensearch_cluster.as_text,
+          use Nil <- try(
+            delete_user(index, "123", opensearch)
+            |> as_text,
           )
-          use Nil <- result.try(
-            guide_getting_started_user_store.refresh(opensearch, index)
-            |> opensearch_cluster.as_text,
+          use Nil <- try(
+            refresh(index, opensearch)
+            |> as_text,
           )
-          guide_getting_started_user_store.find_users_by_name(
-            opensearch,
-            index,
-            "alice",
-          )
+          find_users_by_name(index, "alice", opensearch)
         }
 
         // Assert
@@ -399,11 +349,11 @@ pub fn tests() -> TestSuite {
       it("a delete of a missing document is a 404 with not_found", fn() {
         // Act
         let deleted = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(create_empty_index(opensearch, index))
-          document.delete(opensearch, index, "123")
-          |> opensearch_cluster.rejected_body
-          |> result.map_error(result_and_version)
+          use opensearch, index <- with_index("users")
+          use Nil <- try(create_empty_index(index, opensearch))
+          delete(index, "123", opensearch)
+          |> rejected_body
+          |> map_error(result_and_version)
           |> Ok
         }
 
@@ -418,39 +368,26 @@ pub fn tests() -> TestSuite {
         fn() {
           // Act
           let answer = {
-            use opensearch, index <- opensearch_cluster.with_index("users")
-            use Nil <- result.try(
-              guide_getting_started_user_store.save_user(
-                opensearch,
-                index,
-                alice,
-              )
-              |> opensearch_cluster.as_text,
+            use opensearch, index <- with_index("users")
+            use Nil <- try(
+              save_user(index, alice, opensearch)
+              |> as_text,
             )
-            use Nil <- result.try(
-              guide_getting_started_user_store.save_user(
-                opensearch,
-                index,
-                alice,
-              )
-              |> opensearch_cluster.as_text,
+            use Nil <- try(
+              save_user(index, alice, opensearch)
+              |> as_text,
             )
-            use _deleted <- result.try(
-              document.delete(opensearch, index, "123")
-              |> opensearch_cluster.as_text,
+            use _deleted <- try(
+              delete(index, "123", opensearch)
+              |> as_text,
             )
-            case document.delete(opensearch, index, "123") {
-              Ok(body) -> Error("Expected a 404, got: " <> body)
-              Error(client.Rejected(body:, ..)) ->
-                guide_output.stable_body(body, index, "users", varying_fields)
-              Error(error) -> Error(client.describe_error(error))
-            }
+            get_delete_failure(index, opensearch)
           }
 
           // Assert
           answer
           |> should
-          |> be_equal(guide_output.stable_file(
+          |> be_equal(stable_file(
             "guide_getting_started_delete_not_found",
             varying_fields,
           ))
@@ -460,13 +397,9 @@ pub fn tests() -> TestSuite {
       it("delete_user accepts a user that is not there", fn() {
         // Act
         let deleted = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          use Nil <- result.try(create_empty_index(opensearch, index))
-          Ok(guide_getting_started_user_store.delete_user(
-            opensearch,
-            index,
-            "123",
-          ))
+          use opensearch, index <- with_index("users")
+          use Nil <- try(create_empty_index(index, opensearch))
+          Ok(delete_user(index, "123", opensearch))
         }
 
         // Assert
@@ -478,9 +411,9 @@ pub fn tests() -> TestSuite {
       it("delete_user returns a missing index as an error", fn() {
         // Act
         let deleted = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          guide_getting_started_user_store.delete_user(opensearch, index, "123")
-          |> result.map_error(opensearch_cluster.error_type_and_status)
+          use opensearch, index <- with_index("users")
+          delete_user(index, "123", opensearch)
+          |> map_error(error_type_and_status)
           |> Ok
         }
 
@@ -495,8 +428,8 @@ pub fn tests() -> TestSuite {
       it("save_and_find returns Alice", fn() {
         // Act
         let found = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          Ok(guide_getting_started_user_store.save_and_find(opensearch, index))
+          use opensearch, index <- with_index("users")
+          Ok(save_and_find(index, opensearch))
         }
 
         // Assert
@@ -508,52 +441,59 @@ pub fn tests() -> TestSuite {
       it("main prints the result of save_and_find like this", fn() {
         // Act
         let printed = {
-          use opensearch, index <- opensearch_cluster.with_index("users")
-          guide_getting_started_user_store.save_and_find(opensearch, index)
-          |> guide_output.inspected
+          use opensearch, index <- with_index("users")
+          save_and_find(index, opensearch)
+          |> inspected
           |> Ok
         }
 
         // Assert
         printed
         |> should
-        |> be_equal(Ok(guide_output.file("guide_getting_started_main_output")))
+        |> be_equal(Ok(file("guide_getting_started_main_output")))
         |> or_fail_with("string.inspect should leave out the labels")
       }),
       it("save_and_find saves, refreshes and searches, in that order", fn() {
         // Arrange
         let server =
-          opensearch_test_server.start_sequence([
-            Respond(201, guide_responses.user_indexed),
-            Respond(200, guide_responses.refreshed),
-            Respond(200, guide_responses.alice_found),
+          start_sequence([
+            Respond(201, user_indexed),
+            Respond(200, refreshed),
+            Respond(200, alice_found),
           ])
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_test_server.base_url(server))
+        let opensearch = client_for(opensearch_test_server.base_url(server))
 
         // Act
-        let found =
-          guide_getting_started_user_store.save_and_find(opensearch, "users")
+        let found = save_and_find("users", opensearch)
 
         // Assert
         [server, server, server]
-        |> list.map(opensearch_test_server.await_request)
-        |> result.all
+        |> list.map(await_request)
+        |> all
         |> result.map(
           list.map(_, fn(request) {
             guide_output.request(request.method, request.target, "")
           }),
         )
-        |> result.map(fn(requests) { #(found, string.concat(requests)) })
+        |> result.map(fn(requests) { #(found, concat(requests)) })
         |> should
         |> be_equal(
           Ok(#(
             Ok([alice]),
-            guide_output.file("guide_getting_started_save_and_find_requests"),
+            file("guide_getting_started_save_and_find_requests"),
           )),
         )
         |> or_fail_with("Expected save, refresh, search")
       }),
     ]),
   ])
+}
+
+fn get_delete_failure(index, opensearch) {
+  case delete(index, "123", opensearch) {
+    Ok(body) -> Error("Expected a 404, got: " <> body)
+    Error(Rejected(body:, ..)) ->
+      stable_body(body, index, "users", varying_fields)
+    Error(error) -> Error(format_error(error))
+  }
 }

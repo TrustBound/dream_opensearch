@@ -44,33 +44,33 @@ Every example in this guide is tested against OpenSearch 2.19.1 in Docker. [Gett
 
 The request that creates an index takes a body with two parts: `settings`, which set up the index, and `mappings`, which set the type of each field. Build both with `gleam/json`. This is the start of a `books_index` module:
 
-### Create the books index with settings and a mapping <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_managing_indexes_create.gleam#L6-L53"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Create the books index with settings and a mapping <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_managing_indexes_create.gleam#L6-L49"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 import dream_opensearch/client.{type Client, type OpenSearchError, Rejected}
-import dream_opensearch/document
-import gleam/dynamic/decode
-import gleam/json
-import gleam/result
+import dream_opensearch/document.{create_index}
+import gleam/dynamic/decode.{at}
+import gleam/json.{type Json, int, object, parse, to_string}
+import gleam/result.{replace, try_recover}
 
 /// The settings and the mapping of an index for books.
 pub fn books_index_body() -> String {
-  json.object([
+  object([
     #(
       "settings",
-      json.object([
-        #("number_of_shards", json.int(1)),
-        #("number_of_replicas", json.int(1)),
+      object([
+        #("number_of_shards", int(1)),
+        #("number_of_replicas", int(1)),
       ]),
     ),
     #(
       "mappings",
-      json.object([
+      object([
         // Refuse documents with fields that the mapping does not name
         #("dynamic", json.string("strict")),
         #(
           "properties",
-          json.object([
+          object([
             #("title", field_type("text")),
             #("author", field_type("keyword")),
             #("year", field_type("integer")),
@@ -80,34 +80,30 @@ pub fn books_index_body() -> String {
       ]),
     ),
   ])
-  |> json.to_string
-}
-
-fn field_type(name: String) -> json.Json {
-  json.object([#("type", json.string(name))])
+  |> to_string
 }
 
 /// Creates the index `index_name` for books.
 pub fn create_books_index(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  document.create_index(opensearch, index_name, books_index_body())
-  |> result.replace(Nil)
+  create_index(index_name, books_index_body(), opensearch)
+  |> replace(Nil)
 }
 ```
 
 `books_index_body()` returns this body:
 
-### The body of books_index_body <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_managing_indexes_books_index_body.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The body of books_index_body <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_managing_indexes_books_index_body.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"settings":{"number_of_shards":1,"number_of_replicas":1},"mappings":{"dynamic":"strict","properties":{"title":{"type":"text"},"author":{"type":"keyword"},"year":{"type":"integer"},"in_stock":{"type":"boolean"}}}}
 ```
 
-`create_books_index(opensearch, "books")` sends it with `document.create_index`, as `PUT /books`. OpenSearch answers with status 200:
+`create_books_index("books", opensearch)` sends it with `document.create_index`, as `PUT /books`. OpenSearch answers with status 200:
 
-### The answer to the create <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_managing_indexes_created.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to the create <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_managing_indexes_created.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"acknowledged":true,"shards_acknowledged":true,"index":"books"}
@@ -126,7 +122,7 @@ The index name goes in the URL path, and `document.create_index` percent-encodes
 
 You want the index to exist before your program writes to it, so the natural place for `create_books_index` is the start of the program. But the second start fails: the index is already there. OpenSearch answers with status 400:
 
-### The answer when the index exists <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_managing_indexes_already_exists.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer when the index exists <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_managing_indexes_already_exists.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"error":{"root_cause":[{"type":"resource_already_exists_exception","reason":"index [books/szRdA72vTjirBMobGJfr3g] already exists","index":"books","index_uuid":"szRdA72vTjirBMobGJfr3g"}],"type":"resource_already_exists_exception","reason":"index [books/szRdA72vTjirBMobGJfr3g] already exists","index":"books","index_uuid":"szRdA72vTjirBMobGJfr3g"},"status":400}
@@ -134,16 +130,20 @@ You want the index to exist before your program writes to it, so the natural pla
 
 Accept that one error, and keep all others. Add this to the module:
 
-### Create the books index unless it exists <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_managing_indexes_create.gleam#L55-L79"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Create the books index unless it exists <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_managing_indexes_create.gleam#L51-L83"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// Creates the index `index_name` for books, unless it already exists.
 pub fn ensure_books_index(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  create_books_index(opensearch, index_name)
-  |> result.try_recover(accept_existing)
+  create_books_index(index_name, opensearch)
+  |> try_recover(accept_existing)
+}
+
+fn field_type(name: String) -> Json {
+  object([#("type", json.string(name))])
 }
 
 fn accept_existing(error: OpenSearchError) -> Result(Nil, OpenSearchError) {
@@ -157,16 +157,20 @@ fn accept_existing_body(
   error: OpenSearchError,
   body: String,
 ) -> Result(Nil, OpenSearchError) {
-  case json.parse(body, decode.at(["error", "type"], decode.string)) {
-    Ok("resource_already_exists_exception") -> Ok(Nil)
-    _ -> Error(error)
+  // Keep the complete server rejection unless its body proves success.
+  case
+    parse(body, at(["error", "type"], decode.string))
+    == Ok("resource_already_exists_exception")
+  {
+    True -> Ok(Nil)
+    False -> Error(error)
   }
 }
 ```
 
-`ensure_books_index(opensearch, "books")` returns `Ok(Nil)` when it creates the index, and `Ok(Nil)` when the index already exists. Any other error stays an error. For example, a name in upper case gets status 400 with `invalid_index_name_exception`, and `ensure_books_index(opensearch, "Books")` returns that body as the error:
+`ensure_books_index("books", opensearch)` returns `Ok(Nil)` when it creates the index, and `Ok(Nil)` when the index already exists. Any other error stays an error. For example, a name in upper case gets status 400 with `invalid_index_name_exception`, and `ensure_books_index("Books", opensearch)` returns that body as the error:
 
-### The answer to an upper-case name <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_managing_indexes_invalid_name.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to an upper-case name <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_managing_indexes_invalid_name.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"error":{"root_cause":[{"type":"invalid_index_name_exception","reason":"Invalid index name [Books], must be lowercase","index":"Books","index_uuid":"_na_"}],"type":"invalid_index_name_exception","reason":"Invalid index name [Books], must be lowercase","index":"Books","index_uuid":"_na_"},"status":400}
@@ -180,24 +184,26 @@ Why not check first, and create only when the index is missing? Because two copi
 
 ## Step 3: Check, refresh and count
 
-The `document` module covers creating and deleting an index. For the other index APIs, use `client.send_request`, which sends any method, path and body to the cluster with your base URL and credentials. This is a second module, `index_tools`, with three of them:
+The `document` module covers creating and deleting an index. For the other index APIs, use `client.run_request`, which sends any method, path and body to the cluster with your base URL and credentials. This is a second module, `index_tools`, with three of them:
 
-### Check, refresh and count an index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_managing_indexes_maintain.gleam#L6-L55"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Check, refresh and count an index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_managing_indexes_maintain.gleam#L6-L47"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{type Client, type OpenSearchError, Rejected}
-import dream_opensearch/document
-import gleam/dynamic/decode
-import gleam/http
-import gleam/json
-import gleam/result
+import dream_opensearch/client.{
+  type Client, type OpenSearchError, Rejected, format_error, run_request,
+}
+import dream_opensearch/document.{delete_index}
+import gleam/dynamic/decode.{at, int}
+import gleam/http.{Get, Post}
+import gleam/json.{object, parse, string, to_string}
+import gleam/result.{map_error, replace, replace_error, try}
 
 /// Tells whether the index `index_name` exists.
 pub fn index_exists(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Bool, OpenSearchError) {
-  case client.send_request(opensearch, http.Get, "/" <> index_name, "") {
+  case run_request(Get, "/" <> index_name, "", opensearch) {
     Ok(_) -> Ok(True)
     Error(Rejected(status: 404, ..)) -> Ok(False)
     Error(error) -> Error(error)
@@ -206,34 +212,24 @@ pub fn index_exists(
 
 /// Makes the documents indexed so far visible to search.
 pub fn refresh_index(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  client.send_request(
-    opensearch,
-    http.Post,
-    "/" <> index_name <> "/_refresh",
-    "",
-  )
-  |> result.replace(Nil)
+  run_request(Post, "/" <> index_name <> "/_refresh", "", opensearch)
+  |> replace(Nil)
 }
 
 /// Counts the documents in the index `index_name`.
 pub fn count_documents(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Int, String) {
-  use body <- result.try(
-    client.send_request(
-      opensearch,
-      http.Get,
-      "/" <> index_name <> "/_count",
-      "",
-    )
-    |> result.map_error(client.describe_error),
+  use body <- try(
+    run_request(Get, "/" <> index_name <> "/_count", "", opensearch)
+    |> map_error(format_error),
   )
-  json.parse(body, decode.at(["count"], decode.int))
-  |> result.replace_error("Unexpected count response: " <> body)
+  parse(body, at(["count"], int))
+  |> replace_error("Unexpected count response: " <> body)
 }
 ```
 
@@ -241,48 +237,48 @@ Here is what each function sends, and what it returns:
 
 | Function | Request | Returns |
 |:---|:---|:---|
-| `index_exists(opensearch, "books")` | `GET /books` | `Ok(True)` for status 200, `Ok(False)` for `Rejected` with status 404 |
-| `refresh_index(opensearch, "books")` | `POST /books/_refresh` | `Ok(Nil)` |
-| `count_documents(opensearch, "books")` | `GET /books/_count` | `Ok(2)` for the body `{"count":2,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0}}` |
+| `index_exists("books", opensearch)` | `GET /books` | `Ok(True)` for status 200, `Ok(False)` for `Rejected` with status 404 |
+| `refresh_index("books", opensearch)` | `POST /books/_refresh` | `Ok(Nil)` |
+| `count_documents("books", opensearch)` | `GET /books/_count` | `Ok(2)` for the body `{"count":2,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0}}` |
 
 `index_exists` sends a GET for the index, and matches `Rejected(status: 404, ..)`. A GET for an index answers 404 only when the index does not exist, so the status is enough here. Why not a HEAD request, which gets only a status? A HEAD answer has no body, so a wrong password on a secured cluster gives `Rejected(status: 401, body: "")`, with nothing in it to say why. With a GET, a wrong password gives `Rejected(status: 401, body: "Unauthorized")`, and a refused connection gives `Unavailable("Connection failed: Connection refused")`. Both stay errors. A missing index is not the same as a cluster you cannot reach, and your program must not treat them the same.
 
 `refresh_index` makes the documents indexed so far visible to search. By default OpenSearch refreshes each index about once a second, so you need this only when you search right after a write, as in tests and scripts.
 
-`count_documents` reads the `count` field. Count after a refresh, or the count can miss the newest documents. `count_documents` and `copy_index` return `Result(Int, String)`, because they also read the body. A failed request becomes the text of `client.describe_error`, and a body with no `count` returns `Error("Unexpected count response: <the body>")`.
+`count_documents` reads the `count` field. Count after a refresh, or the count can miss the newest documents. `count_documents` and `copy_index` return `Result(Int, String)`, because they also read the body. A failed request becomes the text of `client.format_error`, and a body with no `count` returns `Error("Unexpected count response: <the body>")`.
 
 ## Step 4: Change a mapping by copying to a new index
 
 You cannot change the type of a field in an existing index. To change a mapping, create a new index with the new mapping, and copy the documents into it with the reindex API. Add this to `index_tools`:
 
-### Copy every document into another index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_managing_indexes_maintain.gleam#L57-L76"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Copy every document into another index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_managing_indexes_maintain.gleam#L49-L68"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// Copies every document of `source` into `destination`. Returns how many
 /// documents OpenSearch created.
 pub fn copy_index(
-  opensearch: Client,
   source: String,
   destination: String,
+  opensearch: Client,
 ) -> Result(Int, String) {
   let body =
-    json.object([
-      #("source", json.object([#("index", json.string(source))])),
-      #("dest", json.object([#("index", json.string(destination))])),
+    object([
+      #("source", object([#("index", string(source))])),
+      #("dest", object([#("index", string(destination))])),
     ])
-    |> json.to_string
-  use response <- result.try(
-    client.send_request(opensearch, http.Post, "/_reindex", body)
-    |> result.map_error(client.describe_error),
+    |> to_string
+  use response <- try(
+    run_request(Post, "/_reindex", body, opensearch)
+    |> map_error(format_error),
   )
-  json.parse(response, decode.at(["created"], decode.int))
-  |> result.replace_error("Unexpected reindex response: " <> response)
+  parse(response, at(["created"], int))
+  |> replace_error("Unexpected reindex response: " <> response)
 }
 ```
 
-`copy_index(opensearch, "books_v1", "books_v2")` sends:
+`copy_index("books_v1", "books_v2", opensearch)` sends:
 
-### The request of copy_index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_managing_indexes_reindex_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The request of copy_index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_managing_indexes_reindex_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 POST /_reindex
@@ -291,7 +287,7 @@ POST /_reindex
 
 OpenSearch copies the documents and answers when it is done:
 
-### The answer to the reindex <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_managing_indexes_reindex_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to the reindex <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_managing_indexes_reindex_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"took":59,"timed_out":false,"total":2,"updated":0,"created":2,"deleted":0,"batches":1,"version_conflicts":0,"noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,"requests_per_second":-1.0,"throttled_until_millis":0,"failures":[]}
@@ -299,27 +295,27 @@ OpenSearch copies the documents and answers when it is done:
 
 This body is from a copy of an index with two books, so the function returns `Ok(2)`. The whole move is four calls:
 
-1. `create_books_index(opensearch, "books_v2")`, with the new mapping in `books_index_body`.
-2. `copy_index(opensearch, "books_v1", "books_v2")`.
+1. `create_books_index("books_v2", opensearch)`, with the new mapping in `books_index_body`.
+2. `copy_index("books_v1", "books_v2", opensearch)`.
 3. Point your program at `books_v2`.
-4. `delete_index_if_present(opensearch, "books_v1")`, from Step 5, when you are sure.
+4. `delete_index_if_present("books_v1", opensearch)`, from Step 5, when you are sure.
 
-The reindex request waits until the copy is done, and a large index takes a long time. The client waits 30 seconds for an answer (the default of `dream_http_client`), so a copy that takes longer returns the text of `TimedOut(timeout_ms: 30000)`, while OpenSearch goes on with the copy. For a longer wait, make a client with a timeout of its own, as [Handling errors](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/handling-errors.md#step-5-set-the-timeout) shows. A copy from an index that does not exist gets status 404 with `index_not_found_exception`. Count the documents of the new index to see when it is done. To switch your program from one index to another with no change to your code, put an alias in front of the indexes, with `client.send_request` and the `_aliases` API.
+The reindex request waits until the copy is done, and a large index takes a long time. The client waits 30 seconds for an answer (the default of `dream_http_client`), so a copy that takes longer returns the text of `TimedOut(timeout_ms: 30000)`, while OpenSearch goes on with the copy. For a longer wait, make a client with a timeout of its own, as [Handling errors](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/handling-errors.md#step-5-set-the-timeout) shows. A copy from an index that does not exist gets status 404 with `index_not_found_exception`. Count the documents of the new index to see when it is done. To switch your program from one index to another with no change to your code, put an alias in front of the indexes, with `client.run_request` and the `_aliases` API.
 
 ## Step 5: Delete an index
 
 `document.delete_index` deletes an index and every document in it, at once, with no way to undo it. A clean-up script usually wants to accept an index that is already gone. Add this to `index_tools`:
 
-### Delete an index if it is there <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_managing_indexes_maintain.gleam#L78-L89"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Delete an index if it is there <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_managing_indexes_maintain.gleam#L70-L81"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// Deletes the index `index_name`. An index that is not there is not an
 /// error.
 pub fn delete_index_if_present(
-  opensearch: Client,
   index_name: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  case document.delete_index(opensearch, index_name) {
+  case delete_index(index_name, opensearch) {
     Ok(_) -> Ok(Nil)
     Error(Rejected(status: 404, ..)) -> Ok(Nil)
     Error(error) -> Error(error)
@@ -327,7 +323,7 @@ pub fn delete_index_if_present(
 }
 ```
 
-`delete_index_if_present(opensearch, "books_v1")` sends `DELETE /books_v1`, and OpenSearch answers `{"acknowledged":true}`. For an index that does not exist, OpenSearch answers with status 404 and an `index_not_found_exception` body. The function matches that `Rejected` error with status 404, and returns `Ok(Nil)`. Every other error stays an error. On a secured cluster, a user without the right to delete gets status 403 and a `security_exception` body, such as `no permissions for [indices:admin/delete] and User [name=probe_reader, backend_roles=[], requestedTenant=null]`.
+`delete_index_if_present("books_v1", opensearch)` sends `DELETE /books_v1`, and OpenSearch answers `{"acknowledged":true}`. For an index that does not exist, OpenSearch answers with status 404 and an `index_not_found_exception` body. The function matches that `Rejected` error with status 404, and returns `Ok(Nil)`. Every other error stays an error. On a secured cluster, a user without the right to delete gets status 403 and a `security_exception` body, such as `no permissions for [indices:admin/delete] and User [name=probe_reader, backend_roles=[], requestedTenant=null]`.
 
 To delete one document instead of the whole index, use `document.delete`, which [Getting started](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/getting-started.md#step-4-delete-a-document) shows.
 
@@ -338,9 +334,9 @@ To delete one document instead of the whole index, use `document.delete`, which 
 | Create an index with settings and a mapping | `document.create_index` | `PUT /<index>` with your body. Fails if the index exists |
 | Create it on every start of a program | `document.create_index`, and accept `resource_already_exists_exception` | Safe when two copies start at once |
 | Delete an index and all of its documents | `document.delete_index` | `DELETE /<index>`. Cannot be undone |
-| Find out whether an index exists | `client.send_request` with `http.Head` | Status 200 or 404, no body |
-| Make new documents visible now | `client.send_request` with `/<index>/_refresh` | For tests and scripts |
-| Count, copy, read the mapping, set aliases | `client.send_request` with the API path | The `document` module does not cover these APIs |
+| Find out whether an index exists | `client.run_request` with `http.Head` | Status 200 or 404, no body |
+| Make new documents visible now | `client.run_request` with `/<index>/_refresh` | For tests and scripts |
+| Count, copy, read the mapping, set aliases | `client.run_request` with the API path | The `document` module does not cover these APIs |
 
 ## When index operations fail
 
@@ -370,7 +366,7 @@ The setup code also has a part you can test as a plain value, the index body, an
 
 Add `dream_test` as a dev dependency, with the version range that this package tests with:
 
-### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```toml
 [dev-dependencies]
@@ -379,15 +375,15 @@ dream_test = ">= 3.0.0 and < 4.0.0"
 
 Here is a test module for both:
 
-### Test the index body and the setup error path <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_managing_indexes_testing.gleam#L6-L46"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Test the index body and the setup error path <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_managing_indexes_testing.gleam#L6-L45"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{Unavailable}
+import dream_opensearch/client.{Unavailable, new}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
-import gleam/dynamic/decode
-import gleam/json
+import gleam/dynamic/decode.{at, string}
+import gleam/json.{parse}
 import snippets/guide_managing_indexes_create.{
   books_index_body, ensure_books_index,
 }
@@ -396,11 +392,10 @@ pub fn tests() -> TestSuite {
   describe("books index", [
     it("maps the author as a keyword", fn() {
       // Arrange
-      let author_type =
-        decode.at(["mappings", "properties", "author", "type"], decode.string)
+      let author_type = at(["mappings", "properties", "author", "type"], string)
 
       // Act
-      let mapped = json.parse(books_index_body(), author_type)
+      let mapped = parse(books_index_body(), author_type)
 
       // Assert
       mapped
@@ -410,10 +405,10 @@ pub fn tests() -> TestSuite {
     }),
     it("returns the connection error when no cluster listens", fn() {
       // Arrange
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let created = ensure_books_index(opensearch, "books")
+      let created = ensure_books_index("books", opensearch)
 
       // Assert
       created
@@ -435,9 +430,9 @@ To run your setup against a real cluster in a test, give each test run its own i
 
 **A missing index read as a cluster problem, or the other way around.** *Symptom:* your program creates an index when the cluster is down, or reports a cluster failure for a missing index. *Fix:* tell the cases apart by the variant. A missing index gives `Rejected` with status 404. A cluster you cannot reach gives `Unavailable` or `TimedOut`.
 
-**Index names in upper case.** *Symptom:* `invalid_index_name_exception`. *Fix:* use lower case. Avoid spaces and the characters `#`, `?`, `/` and `*` too. The `document` functions percent-encode the name, so OpenSearch gets the whole name and names the problem in the error. `client.send_request` does not encode its path, so the functions of Step 3 need names that need no encoding.
+**Index names in upper case.** *Symptom:* `invalid_index_name_exception`. *Fix:* use lower case. Avoid spaces and the characters `#`, `?`, `/` and `*` too. The `document` functions percent-encode the name, so OpenSearch gets the whole name and names the problem in the error. `client.run_request` does not encode its path, so the functions of Step 3 need names that need no encoding.
 
-**Deleting with a wildcard.** *Symptom:* `delete_index(opensearch, "books*")` deletes every index whose name starts with `books`. The client sends the `*` percent-encoded, but OpenSearch decodes it and reads a wildcard. With the default settings of OpenSearch 2.19.1, the delete works. *Fix:* delete indexes by their full name, one at a time.
+**Deleting with a wildcard.** *Symptom:* `delete_index("books*", opensearch)` deletes every index whose name starts with `books`. The client sends the `*` percent-encoded, but OpenSearch decodes it and reads a wildcard. With the default settings of OpenSearch 2.19.1, the delete works. *Fix:* delete indexes by their full name, one at a time.
 
 **A replica on a single node.** *Symptom:* the cluster health is yellow on your development machine. *Fix:* a replica cannot live on the same node as its shard. That is harmless in development. Set `number_of_replicas` to 0 there if the yellow status bothers you.
 
@@ -447,4 +442,4 @@ To run your setup against a real cluster in a test, give each test run its own i
 - [Searching an index](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/searching.md): how the field types of the mapping change a query.
 - [Handling errors](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/handling-errors.md): read the error type of any OpenSearch error into a typed value.
 - [Getting started](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/getting-started.md): connect, save, find and delete one document.
-- [API reference on HexDocs](https://hexdocs.pm/dream_opensearch/dream_opensearch/document.html): `create_index`, `delete_index` and `client.send_request`.
+- [API reference on HexDocs](https://hexdocs.pm/dream_opensearch/dream_opensearch/document.html): `create_index`, `delete_index` and `client.run_request`.

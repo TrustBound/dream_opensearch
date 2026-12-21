@@ -1,18 +1,18 @@
 //// Fixtures of the tests in `dream_opensearch/guide_bulk_loading_test.gleam`.
 
-import dream_opensearch/client.{type Client}
-import dream_opensearch/document
-import fixtures/guide_output
-import fixtures/opensearch_cluster
+import dream_opensearch/client.{type Client, run_request}
+import dream_opensearch/document.{bulk}
+import fixtures/guide_output.{lines, stable_body}
+import fixtures/opensearch_cluster.{as_text, refresh, with_index}
 import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
-import gleam/http
-import gleam/json
-import gleam/list
-import gleam/result
-import gleam/string
+import gleam/dynamic/decode.{at, int}
+import gleam/http.{Get}
+import gleam/json.{parse}
+import gleam/list.{map}
+import gleam/result.{replace_error, try}
+import gleam/string.{inspect, join, repeat}
 import snippets/guide_bulk_loading_books.{
-  type Book, type FailedItem, Book, FailedItem,
+  type Book, type FailedItem, Book, FailedItem, bulk_body,
 }
 import snippets/guide_managing_indexes_create
 
@@ -60,56 +60,54 @@ pub const rejected =
 pub const varying_fields = ["took"]
 
 /// The number of documents in `index`, after a refresh.
-pub fn count(opensearch: Client, index: String) -> Result(Int, String) {
-  use Nil <- result.try(opensearch_cluster.refresh(opensearch, index))
-  use body <- result.try(
-    client.send_request(opensearch, http.Get, "/" <> index <> "/_count", "")
-    |> opensearch_cluster.as_text,
+pub fn count(index: String, opensearch: Client) -> Result(Int, String) {
+  use Nil <- try(refresh(index, opensearch))
+  use body <- try(
+    run_request(Get, "/" <> index <> "/_count", "", opensearch)
+    |> as_text,
   )
-  json.parse(body, decode.at(["count"], decode.int))
-  |> result.replace_error("Unexpected count response: " <> body)
+  parse(body, at(["count"], int))
+  |> replace_error("Unexpected count response: " <> body)
 }
 
 pub fn create_books_index(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(Nil, String) {
-  guide_managing_indexes_create.create_books_index(opensearch, index)
-  |> opensearch_cluster.as_text
+  guide_managing_indexes_create.create_books_index(index, opensearch)
+  |> as_text
 }
 
 /// A book whose title alone is larger than the 1 MB limit of the node.
 pub fn huge_book(id: String) -> Book {
-  Book(id:, title: string.repeat("a", 1_100_000), author: "Kim Ito", year: 2024)
+  Book(id:, title: repeat("a", 1_100_000), author: "Kim Ito", year: 2024)
 }
 
 /// `failed` with the field labels of `FailedItem`, as the guide shows it.
 pub fn labelled(failed: List(FailedItem)) -> String {
-  guide_output.lines(
-    "Ok([" <> string.join(list.map(failed, labelled_item), ", ") <> "])",
-  )
-}
-
-fn labelled_item(item: FailedItem) -> String {
-  "FailedItem(id: "
-  <> string.inspect(item.id)
-  <> ", status: "
-  <> string.inspect(item.status)
-  <> ", error_type: "
-  <> string.inspect(item.error_type)
-  <> ", reason: "
-  <> string.inspect(item.reason)
-  <> ")"
+  lines("Ok([" <> join(map(failed, labelled_item), ", ") <> "])")
 }
 
 /// The stable fields of the answer to a bulk request with `books`, in a new
 /// index with the mapping of the managing indexes guide.
 pub fn bulk_answer(books: List(Book)) -> Result(Dynamic, String) {
-  use opensearch, index <- opensearch_cluster.with_index("books")
-  use Nil <- result.try(create_books_index(opensearch, index))
-  use body <- result.try(
-    document.bulk(opensearch, guide_bulk_loading_books.bulk_body(index, books))
-    |> opensearch_cluster.as_text,
+  use opensearch, index <- with_index("books")
+  use Nil <- try(create_books_index(index, opensearch))
+  use body <- try(
+    bulk(bulk_body(index, books), opensearch)
+    |> as_text,
   )
-  guide_output.stable_body(body, index, "books", varying_fields)
+  stable_body(body, index, "books", varying_fields)
+}
+
+fn labelled_item(item: FailedItem) -> String {
+  "FailedItem(id: "
+  <> inspect(item.id)
+  <> ", status: "
+  <> inspect(item.status)
+  <> ", error_type: "
+  <> inspect(item.error_type)
+  <> ", reason: "
+  <> inspect(item.reason)
+  <> ")"
 }

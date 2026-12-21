@@ -3,13 +3,15 @@
 //// Searches an index of books with the query builders and reads the hits
 //// into Gleam values.
 
-import dream_opensearch/client.{type Client}
-import dream_opensearch/document
-import dream_opensearch/query
-import gleam/dynamic/decode
-import gleam/int
-import gleam/json
-import gleam/result
+import dream_opensearch/client.{type Client, format_error}
+import dream_opensearch/document.{search}
+import dream_opensearch/query.{match, range, term}
+import gleam/dynamic/decode.{
+  type Decoder, bool, field, list, string, subfield, success,
+}
+import gleam/int.{to_string}
+import gleam/json.{parse}
+import gleam/result.{map_error, replace_error, try}
 
 pub type Book {
   Book(id: String, title: String, author: String, year: Int, in_stock: Bool)
@@ -22,13 +24,13 @@ pub type SearchResult {
 
 /// Sends `query_json` to `index` and reads the hits.
 pub fn search_books(
-  opensearch: Client,
   index: String,
   query_json: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  use body <- result.try(
-    document.search(opensearch, index, query_json)
-    |> result.map_error(client.describe_error),
+  use body <- try(
+    search(index, query_json, opensearch)
+    |> map_error(format_error),
   )
   search_result_from_response(body)
 }
@@ -37,51 +39,50 @@ pub fn search_books(
 pub fn search_result_from_response(
   body: String,
 ) -> Result(SearchResult, String) {
-  json.parse(body, search_result_decoder())
-  |> result.replace_error("Unexpected search response: " <> body)
-}
-
-fn search_result_decoder() -> decode.Decoder(SearchResult) {
-  use total <- decode.subfield(["hits", "total", "value"], decode.int)
-  use books <- decode.subfield(["hits", "hits"], decode.list(book_hit()))
-  decode.success(SearchResult(total:, books:))
-}
-
-fn book_hit() -> decode.Decoder(Book) {
-  use id <- decode.field("_id", decode.string)
-  use title <- decode.subfield(["_source", "title"], decode.string)
-  use author <- decode.subfield(["_source", "author"], decode.string)
-  use year <- decode.subfield(["_source", "year"], decode.int)
-  use in_stock <- decode.subfield(["_source", "in_stock"], decode.bool)
-  decode.success(Book(id:, title:, author:, year:, in_stock:))
+  parse(body, search_result_decoder())
+  |> replace_error("Unexpected search response: " <> body)
 }
 
 /// Full-text search in the titles.
 pub fn books_about(
-  opensearch: Client,
   index: String,
   words: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  search_books(opensearch, index, query.match("title", words))
+  search_books(index, match("title", words), opensearch)
 }
 
 /// The books of one author, spelled exactly as stored.
 pub fn books_by(
-  opensearch: Client,
   index: String,
   author: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  search_books(opensearch, index, query.term("author", author))
+  search_books(index, term("author", author), opensearch)
 }
 
 /// The books published from `first_year` to `last_year`, both included.
 pub fn books_published_between(
-  opensearch: Client,
   index: String,
   first_year: Int,
   last_year: Int,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  let years =
-    query.range("year", int.to_string(first_year), int.to_string(last_year))
-  search_books(opensearch, index, years)
+  let years = range("year", to_string(first_year), to_string(last_year))
+  search_books(index, years, opensearch)
+}
+
+fn search_result_decoder() -> Decoder(SearchResult) {
+  use total <- subfield(["hits", "total", "value"], decode.int)
+  use books <- subfield(["hits", "hits"], list(book_hit()))
+  success(SearchResult(total:, books:))
+}
+
+fn book_hit() -> Decoder(Book) {
+  use id <- field("_id", string)
+  use title <- subfield(["_source", "title"], string)
+  use author <- subfield(["_source", "author"], string)
+  use year <- subfield(["_source", "year"], decode.int)
+  use in_stock <- subfield(["_source", "in_stock"], bool)
+  success(Book(id:, title:, author:, year:, in_stock:))
 }

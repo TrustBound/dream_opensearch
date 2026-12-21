@@ -1,16 +1,56 @@
 //// Fixtures of the tests in `dream_opensearch/guide_searching_test.gleam`.
 
 import dream_opensearch/client.{type Client}
-import dream_opensearch/document
-import fixtures/guide_output
-import fixtures/opensearch_cluster
-import fixtures/opensearch_test_server.{Respond}
+import dream_opensearch/document.{bulk}
+import fixtures/guide_output.{lines}
+import fixtures/opensearch_cluster.{as_text, client_for, refresh, with_index}
+import fixtures/opensearch_test_server.{Respond, await_request, base_url, start}
 import gleam/list
-import gleam/result
-import gleam/string
-import snippets/guide_managing_indexes_create
+import gleam/result.{try}
+import gleam/string.{inspect, join}
+import snippets/guide_managing_indexes_create.{create_books_index}
 import snippets/guide_searching_books.{
   type Book, type SearchResult, Book, SearchResult,
+}
+
+/// Runs `search` on a new index that holds the three books.
+pub fn with_books(
+  search: fn(Client, String) -> Result(value, String),
+) -> Result(Result(value, String), String) {
+  use opensearch, index <- with_index("books")
+  use Nil <- try(
+    create_books_index(index, opensearch)
+    |> as_text,
+  )
+  use _ <- try(bulk(books_ndjson(index), opensearch) |> as_text)
+  use Nil <- try(refresh(index, opensearch))
+  Ok(search(opensearch, index))
+}
+
+/// The request that `search` sends, as the guide shows a request. The
+/// local test server answers it with no hits.
+pub fn sent_request(
+  search: fn(Client) -> Result(SearchResult, String),
+) -> Result(String, Nil) {
+  let server = start(Respond(200, no_hits))
+  let _found = search(client_for(base_url(server)))
+  use request <- result.map(await_request(server))
+  guide_output.request(request.method, request.target, request.body)
+}
+
+/// `found` with the field labels of `SearchResult` and `Book`, as the guide
+/// shows it.
+pub fn labelled(found: Result(SearchResult, String)) -> String {
+  case found {
+    Ok(SearchResult(total:, books:)) ->
+      "Ok(SearchResult(total: "
+      <> inspect(total)
+      <> ", books: ["
+      <> join(list.map(books, labelled_book), ", ")
+      <> "]))"
+    Error(message) -> "Error(" <> inspect(message) <> ")"
+  }
+  |> lines
 }
 
 pub const programming_gleam =
@@ -58,61 +98,16 @@ fn books_ndjson(index: String) -> String {
   <> "{\"title\":\"Learning Erlang\",\"author\":\"Jo Lee\",\"year\":2019,\"in_stock\":true}\n"
 }
 
-/// Runs `search` on a new index that holds the three books.
-pub fn with_books(
-  search: fn(Client, String) -> Result(value, String),
-) -> Result(Result(value, String), String) {
-  use opensearch, index <- opensearch_cluster.with_index("books")
-  use Nil <- result.try(
-    guide_managing_indexes_create.create_books_index(opensearch, index)
-    |> opensearch_cluster.as_text,
-  )
-  use _ <- result.try(
-    document.bulk(opensearch, books_ndjson(index)) |> opensearch_cluster.as_text,
-  )
-  use Nil <- result.try(opensearch_cluster.refresh(opensearch, index))
-  Ok(search(opensearch, index))
-}
-
-/// The request that `search` sends, as the guide shows a request. The
-/// local test server answers it with no hits.
-pub fn sent_request(
-  search: fn(Client) -> Result(SearchResult, String),
-) -> Result(String, Nil) {
-  let server = opensearch_test_server.start(Respond(200, no_hits))
-  let _found =
-    search(
-      opensearch_cluster.client_for(opensearch_test_server.base_url(server)),
-    )
-  use request <- result.map(opensearch_test_server.await_request(server))
-  guide_output.request(request.method, request.target, request.body)
-}
-
-/// `found` with the field labels of `SearchResult` and `Book`, as the guide
-/// shows it.
-pub fn labelled(found: Result(SearchResult, String)) -> String {
-  case found {
-    Ok(SearchResult(total:, books:)) ->
-      "Ok(SearchResult(total: "
-      <> string.inspect(total)
-      <> ", books: ["
-      <> string.join(list.map(books, labelled_book), ", ")
-      <> "]))"
-    Error(message) -> "Error(" <> string.inspect(message) <> ")"
-  }
-  |> guide_output.lines
-}
-
 fn labelled_book(book: Book) -> String {
   "Book(id: "
-  <> string.inspect(book.id)
+  <> inspect(book.id)
   <> ", title: "
-  <> string.inspect(book.title)
+  <> inspect(book.title)
   <> ", author: "
-  <> string.inspect(book.author)
+  <> inspect(book.author)
   <> ", year: "
-  <> string.inspect(book.year)
+  <> inspect(book.year)
   <> ", in_stock: "
-  <> string.inspect(book.in_stock)
+  <> inspect(book.in_stock)
   <> ")"
 }

@@ -11,8 +11,8 @@ read_file(Path) ->
 
 %% Term with every map key in Keys removed, at every depth.
 without_keys(Term, Keys) when is_map(Term) ->
-    maps:map(fun(_Key, Value) -> without_keys(Value, Keys) end,
-             maps:without(Keys, Term));
+    maps:from_list([{Key, without_keys(Value, Keys)}
+                    || {Key, Value} <- maps:to_list(maps:without(Keys, Term))]);
 without_keys(Term, Keys) when is_list(Term) ->
     [without_keys(Element, Keys) || Element <- Term];
 without_keys(Term, _Keys) ->

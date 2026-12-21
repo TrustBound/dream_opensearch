@@ -4,16 +4,55 @@ This guide lists the changes that need a change in your code, for each major ver
 
 ## Table of Contents
 
-- [From 3.x to 4.0.0](#from-3x-to-400)
+- [From 4.x to 5.0.0](#from-4x-to-500)
+- [From 3.x to 5.0.0](#from-3x-to-500)
   - [client.new returns a Result](#clientnew-returns-a-result)
   - [Errors are an OpenSearchError](#errors-are-an-opensearcherror)
   - [Match on the variant, not on the text](#match-on-the-variant-not-on-the-text)
   - [The base URL is not a field](#the-base-url-is-not-a-field)
   - [New: a client from a base request](#new-a-client-from-a-base-request)
 
-## From 3.x to 4.0.0
+## From 4.x to 5.0.0
 
-Version 4.0.0 changes two things. `client.new` checks the base URL one time and returns `Result(Client, OpenSearchError)`. And every function returns `Result(String, OpenSearchError)` in place of `Result(String, String)`, so your code matches on a variant, not on a text.
+After publication, change the dependency range to `>= 5.0.0 and < 6.0.0` and run `gleam deps update dream_opensearch`. Move the client last, including in captures and the types of callbacks that accept a document operation. The order of all other arguments stays the same.
+
+| Previous call | New call |
+| --- | --- |
+| `client.from_request(request)` | `client.create_from_request(request)` |
+| `client.describe_error(error)` | `client.format_error(error)` |
+| `client.send_request(client, method, path, body)` | `client.run_request(method, path, body, client)` |
+| `document.index(client, index, id, json)` | `document.index(index, id, json, client)` |
+| `document.search(client, index, query)` | `document.search(index, query, client)` |
+| `document.delete(client, index, id)` | `document.delete(index, id, client)` |
+| `document.create_index(client, index, mapping)` | `document.create_index(index, mapping, client)` |
+| `document.delete_index(client, index)` | `document.delete_index(index, client)` |
+| `document.bulk(client, ndjson)` | `document.bulk(ndjson, client)` |
+
+The package still returns `OpenSearchError`. To combine results with another Dream package, add Dream Errors 2 and map the error with `client.opensearch_error_to_error`. A 404 keeps the full `Rejected` body in the cause so a caller can distinguish a missing document from a missing index.
+
+### Read a document with the shared error <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_to_error.gleam#L3-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+
+```gleam
+import dream_errors.{type Error}
+import dream_opensearch/client.{
+  type Client, type OpenSearchError, opensearch_error_to_error, run_request,
+}
+import gleam/http.{Get}
+import gleam/result.{map_error}
+
+pub fn get_document(
+  index: String,
+  id: String,
+  opensearch: Client,
+) -> Result(String, Error(OpenSearchError)) {
+  run_request(Get, "/" <> index <> "/_doc/" <> id, "", opensearch)
+  |> map_error(opensearch_error_to_error)
+}
+```
+
+## From 3.x to 5.0.0
+
+The examples below include both the 4.0.0 changes and the names and parameter order of 5.0.0. Version 4.0.0 introduced two changes. `client.new` checks the base URL one time and returns `Result(Client, OpenSearchError)`. And every function returns `Result(String, OpenSearchError)` in place of `Result(String, String)`, so your code matches on a variant, not on a text.
 
 ### client.new returns a Result
 
@@ -27,11 +66,11 @@ pub fn create_local_client() -> Client {
 }
 ```
 
-### After: create a client <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_new.gleam#L5-L7"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### After: create a client <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_new.gleam#L5-L7"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 pub fn create_local_client() -> Result(Client, OpenSearchError) {
-  client.new("http://localhost:9200")
+  new("http://localhost:9200")
 }
 ```
 
@@ -50,16 +89,16 @@ In 3.x, the error was a `String`: a message of the client, or the body of an Ope
   }
 ```
 
-### After: show the error <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_index.gleam#L14-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### After: show the error <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_index.gleam#L14-L17"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-  case document.index(opensearch, index, "123", json.to_string(user)) {
+  case document.index(index, "123", to_string(user), opensearch) {
     Ok(_response) -> "Indexed successfully"
-    Error(error) -> "Error: " <> client.describe_error(error)
+    Error(error) -> "Error: " <> format_error(error)
   }
 ```
 
-The text of a 3.x error and the text of `describe_error` are different. For example, a refused connection was `Connection failed: Connection refused`, and now it is `OpenSearch is unavailable: Connection failed: Connection refused`. An OpenSearch answer was the body alone, and now it is `OpenSearch rejected the request with status 404: ` and then the body.
+The text of a 3.x error and the text of `format_error` are different. For example, a refused connection was `Connection failed: Connection refused`, and now it is `OpenSearch is unavailable: Connection failed: Connection refused`. An OpenSearch answer was the body alone, and now it is `OpenSearch rejected the request with status 404: ` and then the body.
 
 ### Match on the variant, not on the text
 
@@ -86,25 +125,30 @@ fn ignore_not_found(body: String) -> Result(Nil, String) {
 }
 ```
 
-### After: accept a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_getting_started_user_store.gleam#L63-L80"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### After: accept a missing document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_user_store.gleam#L58-L68"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 pub fn delete_user(
-  opensearch: Client,
   index: String,
   id: String,
+  opensearch: Client,
 ) -> Result(Nil, OpenSearchError) {
-  case document.delete(opensearch, index, id) {
+  case delete(index, id, opensearch) {
     Ok(_response) -> Ok(Nil)
     Error(Rejected(status: 404, body:)) -> ignore_not_found(body)
     Error(error) -> Error(error)
   }
 }
+```
 
+### Recognize the missing document response <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_getting_started_user_store.gleam#L108-L114"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+
+```gleam
 fn ignore_not_found(body: String) -> Result(Nil, OpenSearchError) {
-  case json.parse(body, decode.at(["result"], decode.string)) {
-    Ok("not_found") -> Ok(Nil)
-    _ -> Error(Rejected(status: 404, body:))
+  // Keep the complete server rejection unless its body proves success.
+  case parse(body, at(["result"], decode.string)) == Ok("not_found") {
+    True -> Ok(Nil)
+    False -> Error(Rejected(status: 404, body:))
   }
 }
 ```
@@ -138,40 +182,37 @@ pub fn safe_url(opensearch: Client) -> String {
 }
 ```
 
-### After: the address for a log line <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_handling_errors_log.gleam#L12-L24"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### After: the address for a log line <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_handling_errors_log.gleam#L14-L23"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// The scheme, the host and the port of `opensearch`. The base request
 /// keeps the password only in its `authorization` header, so this has none.
 pub fn address(opensearch: Client) -> String {
-  let base = client.base_request(opensearch)
-  let port = case http_client.get_port(base) {
-    Some(port) -> ":" <> int.to_string(port)
+  let base = base_request(opensearch)
+  let port = case get_port(base) {
+    Some(port) -> ":" <> to_string(port)
     None -> ""
   }
-  http.scheme_to_string(http_client.get_scheme(base))
-  <> "://"
-  <> http_client.get_host(base)
-  <> port
+  scheme_to_string(get_scheme(base)) <> "://" <> get_host(base) <> port
 }
 ```
 
 ### New: a client from a base request
 
-`client.from_request` makes a client from a `dream_http_client` request. Every request of the client starts from that base request, with its scheme, host, port, headers, timeouts and recorder. Use it to set a timeout, to trust another certificate authority, or to record the answers of a cluster for your tests:
+`client.create_from_request` makes a client from a `dream_http_client` request. Every request of the client starts from that base request, with its scheme, host, port, headers, timeouts and recorder. Use it to set a timeout, to trust another certificate authority, or to record the answers of a cluster for your tests:
 
-### Create a client with a timeout and a recorder <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_client_from_request.gleam#L8-L16"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Create a client with a timeout and a recorder <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_client_from_request.gleam#L8-L16"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 pub fn create_recorded_client(recorder: Recorder) -> Client {
-  http_client.new()
-  |> http_client.scheme(http.Http)
-  |> http_client.host("localhost")
-  |> http_client.port(9201)
-  |> http_client.timeout(5000)
+  new()
+  |> scheme(Http)
+  |> host("localhost")
+  |> port(9201)
+  |> timeout(5000)
   |> http_client.recorder(recorder)
-  |> client.from_request
+  |> create_from_request
 }
 ```
 
-No 3.x code needs this change. It is new in 4.0.0.
+No 3.x code needs this change. This option arrived in 4.0.0 as `client.from_request`.

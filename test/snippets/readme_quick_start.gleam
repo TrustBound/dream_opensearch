@@ -2,33 +2,33 @@
 ////
 //// Creates a client, then indexes, searches for and deletes one user.
 
-import dream_opensearch/client.{type Client, type OpenSearchError}
-import dream_opensearch/document
-import dream_opensearch/query
-import gleam/json
+import dream_opensearch/client.{type Client, type OpenSearchError, new}
+import dream_opensearch/document.{delete, index, search}
+import dream_opensearch/query.{match}
+import gleam/json.{object, string, to_string}
 
 // Create client
 pub fn create_client() -> Result(Client, OpenSearchError) {
-  client.new("http://localhost:9200")
+  new("http://localhost:9200")
 }
 
 // Index a document
 pub fn index_alice(opensearch: Client) -> Result(String, OpenSearchError) {
   let user =
-    json.object([
-      #("name", json.string("Alice")),
-      #("email", json.string("alice@example.com")),
+    object([
+      #("name", string("Alice")),
+      #("email", string("alice@example.com")),
     ])
-  document.index(opensearch, "users", "123", json.to_string(user))
+  index("users", "123", to_string(user), opensearch)
 }
 
 // Search documents
 pub fn search_for_alice(opensearch: Client) -> Result(String, OpenSearchError) {
-  let search_query = query.match("name", "Alice")
-  document.search(opensearch, "users", search_query)
+  let search_query = match("name", "Alice")
+  search("users", search_query, opensearch)
 }
 
 // Delete document
 pub fn delete_alice(opensearch: Client) -> Result(String, OpenSearchError) {
-  document.delete(opensearch, "users", "123")
+  delete("users", "123", opensearch)
 }

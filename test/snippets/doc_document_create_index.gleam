@@ -1,27 +1,27 @@
 //// Example for the `document.create_index` doc.
 
 import dream_opensearch/client.{type Client, type OpenSearchError}
-import dream_opensearch/document
-import gleam/json
+import dream_opensearch/document.{create_index}
+import gleam/json.{object, string, to_string}
 
 pub fn create_users_index(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let mapping =
-    json.object([
+    object([
       #(
         "mappings",
-        json.object([
+        object([
           #(
             "properties",
-            json.object([
-              #("name", json.object([#("type", json.string("text"))])),
-              #("email", json.object([#("type", json.string("keyword"))])),
+            object([
+              #("name", object([#("type", string("text"))])),
+              #("email", object([#("type", string("keyword"))])),
             ]),
           ),
         ]),
       ),
     ])
-  document.create_index(opensearch, index, json.to_string(mapping))
+  create_index(index, to_string(mapping), opensearch)
 }

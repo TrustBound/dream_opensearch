@@ -7,9 +7,9 @@ import dream_opensearch/client.{
   type OpenSearchError, InvalidResponseBody, InvalidUrl, NoRecording, Rejected,
   TimedOut, Unavailable,
 }
-import gleam/dynamic/decode
-import gleam/json
-import gleam/result
+import gleam/dynamic/decode.{type Decoder, string, subfield, success}
+import gleam/json.{parse}
+import gleam/result.{replace_error}
 
 /// The `error` object of an OpenSearch answer.
 pub type ErrorDetails {
@@ -21,16 +21,10 @@ pub type ErrorDetails {
 pub fn error_details(error: OpenSearchError) -> Result(ErrorDetails, Nil) {
   case error {
     Rejected(body:, ..) ->
-      json.parse(body, details_decoder())
-      |> result.replace_error(Nil)
+      parse(body, details_decoder())
+      |> replace_error(Nil)
     _ -> Error(Nil)
   }
-}
-
-fn details_decoder() -> decode.Decoder(ErrorDetails) {
-  use error_type <- decode.subfield(["error", "type"], decode.string)
-  use reason <- decode.subfield(["error", "reason"], decode.string)
-  decode.success(ErrorDetails(error_type:, reason:))
 }
 
 /// True for the errors that can go away if you send the same request
@@ -45,4 +39,10 @@ pub fn worth_a_retry(error: OpenSearchError) -> Bool {
     Rejected(..) | InvalidUrl(_) | InvalidResponseBody(_) | NoRecording(..) ->
       False
   }
+}
+
+fn details_decoder() -> Decoder(ErrorDetails) {
+  use error_type <- subfield(["error", "type"], string)
+  use reason <- subfield(["error", "reason"], string)
+  success(ErrorDetails(error_type:, reason:))
 }

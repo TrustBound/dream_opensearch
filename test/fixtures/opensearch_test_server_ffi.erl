@@ -5,7 +5,7 @@
 %% to the calling process, answers as told, and exits. Nothing outlives a test:
 %% the accept and receive calls time out after a few seconds.
 -module(opensearch_test_server_ffi).
--export([start/1, start_sequence/1, await_request/1, await_raw_bytes/1, port/1, unused_port/0]).
+-export([start/1, start_sequence/1, listen/2, listen_sequence/2, await_request/1, await_raw_bytes/1, port/1, unused_port/0]).
 
 -define(TIMEOUT_MS, 3000).
 
@@ -14,7 +14,7 @@
 %%   capture_raw_bytes        - report the first bytes received, then close
 start(Reply) ->
     Parent = self(),
-    Pid = spawn(fun() -> listen(Parent, Reply) end),
+    Pid = spawn(?MODULE, listen, [Parent, Reply]),
     receive
         {opensearch_test_server_port, Pid, Port} -> {test_server, Pid, Port}
     after ?TIMEOUT_MS -> erlang:error(test_server_did_not_start)
@@ -24,7 +24,7 @@ start(Reply) ->
 %% order, and answers the Nth connection with the Nth reply.
 start_sequence(Replies) ->
     Parent = self(),
-    Pid = spawn(fun() -> listen_sequence(Parent, Replies) end),
+    Pid = spawn(?MODULE, listen_sequence, [Parent, Replies]),
     receive
         {opensearch_test_server_port, Pid, Port} -> {test_server, Pid, Port}
     after ?TIMEOUT_MS -> erlang:error(test_server_did_not_start)

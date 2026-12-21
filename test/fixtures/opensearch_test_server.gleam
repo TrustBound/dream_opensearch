@@ -4,8 +4,8 @@
 //// operating system, so tests never share a port. The server accepts one
 //// connection, answers as told by `Reply`, and stops.
 
-import gleam/int
-import gleam/list
+import gleam/int.{to_string}
+import gleam/list.{key_filter}
 
 pub type TestServer
 
@@ -57,12 +57,12 @@ pub fn unused_port() -> Int
 
 /// `http://127.0.0.1:<port>` for this server.
 pub fn base_url(server: TestServer) -> String {
-  "http://127.0.0.1:" <> int.to_string(port(server))
+  "http://127.0.0.1:" <> to_string(port(server))
 }
 
 /// A base URL on 127.0.0.1 where nothing listens.
 pub fn unreachable_base_url() -> String {
-  "http://127.0.0.1:" <> int.to_string(unused_port())
+  "http://127.0.0.1:" <> to_string(unused_port())
 }
 
 /// Method and request target, e.g. `#("PUT", "/users/_doc/123")`.
@@ -72,7 +72,7 @@ pub fn request_line(request: CapturedRequest) -> #(String, String) {
 
 /// Every value sent for the header `name` (lowercase), in order.
 pub fn header_values(request: CapturedRequest, name: String) -> List(String) {
-  list.key_filter(request.headers, name)
+  key_filter(request.headers, name)
 }
 
 /// The body of the captured request.
@@ -91,5 +91,5 @@ pub fn request_line_and_body(
 /// `http://<userinfo>@127.0.0.1:<port>` for this server, e.g. with
 /// `userinfo` set to `user:pass`.
 pub fn base_url_with_userinfo(server: TestServer, userinfo: String) -> String {
-  "http://" <> userinfo <> "@127.0.0.1:" <> int.to_string(port(server))
+  "http://" <> userinfo <> "@127.0.0.1:" <> to_string(port(server))
 }

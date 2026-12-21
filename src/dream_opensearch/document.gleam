@@ -5,27 +5,27 @@
 ////
 //// ## Quick Start
 ////
-//// ### Create a client and index a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_quick_start.gleam#L3-L21"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+//// ### Create a client and index a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_quick_start.gleam#L3-L21"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ////
 //// ```gleam
-//// import dream_opensearch/client.{type Client, type OpenSearchError}
+//// import dream_opensearch/client.{type Client, type OpenSearchError, new}
 //// import dream_opensearch/document
-//// import gleam/json
+//// import gleam/json.{object, string, to_string}
 ////
 //// pub fn create_client() -> Result(Client, OpenSearchError) {
-////   client.new("http://localhost:9200")
+////   new("http://localhost:9200")
 //// }
 ////
 //// pub fn index_alice(
-////   opensearch: Client,
 ////   index: String,
+////   opensearch: Client,
 //// ) -> Result(String, OpenSearchError) {
 ////   let user =
-////     json.object([
-////       #("name", json.string("Alice")),
-////       #("email", json.string("alice@example.com")),
+////     object([
+////       #("name", string("Alice")),
+////       #("email", string("alice@example.com")),
 ////     ])
-////   document.index(opensearch, index, "123", json.to_string(user))
+////   document.index(index, "123", to_string(user), opensearch)
 //// }
 //// ```
 ////
@@ -74,7 +74,7 @@ import gleam/string.{
 ///
 /// ## Errors
 ///
-/// The errors of `client.send_request`: `Rejected(status, body)` when
+/// The errors of `client.run_request`: `Rejected(status, body)` when
 /// OpenSearch answers with status 400 or more (for example `mapper_parsing_exception`),
 /// `Unavailable` or `TimedOut` when no answer comes.
 ///
@@ -86,33 +86,33 @@ import gleam/string.{
 ///
 /// ## Example
 ///
-/// ### Index a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_index.gleam#L3-L18"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Index a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_index.gleam#L3-L18"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_opensearch/client.{type Client}
+/// import dream_opensearch/client.{type Client, format_error}
 /// import dream_opensearch/document
-/// import gleam/json
+/// import gleam/json.{object, string, to_string}
 ///
-/// pub fn index_alice(opensearch: Client, index: String) -> String {
+/// pub fn index_alice(index: String, opensearch: Client) -> String {
 ///   let user =
-///     json.object([
-///       #("name", json.string("Alice")),
-///       #("email", json.string("alice@example.com")),
+///     object([
+///       #("name", string("Alice")),
+///       #("email", string("alice@example.com")),
 ///     ])
 ///
-///   case document.index(opensearch, index, "123", json.to_string(user)) {
+///   case document.index(index, "123", to_string(user), opensearch) {
 ///     Ok(_response) -> "Indexed successfully"
-///     Error(error) -> "Error: " <> client.describe_error(error)
+///     Error(error) -> "Error: " <> format_error(error)
 ///   }
 /// }
 /// ```
 pub fn index(
-  client: Client,
   index_name: String,
   document_id: String,
   document_json: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
-  send(client, Put, [index_name, "_doc", document_id], document_json)
+  send(Put, [index_name, "_doc", document_id], document_json, client)
 }
 
 /// Search documents in an index
@@ -134,7 +134,7 @@ pub fn index(
 ///
 /// ## Errors
 ///
-/// The errors of `client.send_request`: `Rejected(status, body)` when
+/// The errors of `client.run_request`: `Rejected(status, body)` when
 /// OpenSearch answers with status 400 or more (for example `index_not_found_exception`),
 /// `Unavailable` or `TimedOut` when no answer comes.
 ///
@@ -145,27 +145,27 @@ pub fn index(
 ///
 /// ## Example
 ///
-/// ### Search an index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_search.gleam#L3-L13"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Search an index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_search.gleam#L3-L13"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
-/// import dream_opensearch/query
+/// import dream_opensearch/document.{search}
+/// import dream_opensearch/query.{match}
 ///
 /// pub fn search_for_alice(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
-///   let name_query = query.match("name", "Alice")
-///   document.search(opensearch, index, name_query)
+///   let name_query = match("name", "Alice")
+///   search(index, name_query, opensearch)
 /// }
 /// ```
 pub fn search(
-  client: Client,
   index_name: String,
   query_json: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
-  send(client, Post, [index_name, "_search"], query_json)
+  send(Post, [index_name, "_search"], query_json, client)
 }
 
 /// Delete a document from an index
@@ -185,7 +185,7 @@ pub fn search(
 ///
 /// ## Errors
 ///
-/// The errors of `client.send_request`: `Rejected(status, body)` when
+/// The errors of `client.run_request`: `Rejected(status, body)` when
 /// OpenSearch answers with status 400 or more (for example status 404 when the document does not exist),
 /// `Unavailable` or `TimedOut` when no answer comes.
 ///
@@ -196,25 +196,25 @@ pub fn search(
 ///
 /// ## Example
 ///
-/// ### Delete a document <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_delete.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Delete a document <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_delete.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_opensearch/client.{type Client}
-/// import dream_opensearch/document
+/// import dream_opensearch/client.{type Client, format_error}
+/// import dream_opensearch/document.{delete}
 ///
-/// pub fn delete_user(opensearch: Client, index: String) -> String {
-///   case document.delete(opensearch, index, "123") {
+/// pub fn delete_user(index: String, opensearch: Client) -> String {
+///   case delete(index, "123", opensearch) {
 ///     Ok(_response) -> "Document deleted"
-///     Error(error) -> "Error: " <> client.describe_error(error)
+///     Error(error) -> "Error: " <> format_error(error)
 ///   }
 /// }
 /// ```
 pub fn delete(
-  client: Client,
   index_name: String,
   document_id: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
-  send(client, Delete, [index_name, "_doc", document_id], "")
+  send(Delete, [index_name, "_doc", document_id], "", client)
 }
 
 /// Create an index with mapping
@@ -235,7 +235,7 @@ pub fn delete(
 ///
 /// ## Errors
 ///
-/// The errors of `client.send_request`: `Rejected(status, body)` when
+/// The errors of `client.run_request`: `Rejected(status, body)` when
 /// OpenSearch answers with status 400 or more (for example `resource_already_exists_exception`),
 /// `Unavailable` or `TimedOut` when no answer comes.
 ///
@@ -246,41 +246,41 @@ pub fn delete(
 ///
 /// ## Example
 ///
-/// ### Create an index with a mapping <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_create_index.gleam#L3-L27"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Create an index with a mapping <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_create_index.gleam#L3-L27"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
-/// import gleam/json
+/// import dream_opensearch/document.{create_index}
+/// import gleam/json.{object, string, to_string}
 ///
 /// pub fn create_users_index(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
 ///   let mapping =
-///     json.object([
+///     object([
 ///       #(
 ///         "mappings",
-///         json.object([
+///         object([
 ///           #(
 ///             "properties",
-///             json.object([
-///               #("name", json.object([#("type", json.string("text"))])),
-///               #("email", json.object([#("type", json.string("keyword"))])),
+///             object([
+///               #("name", object([#("type", string("text"))])),
+///               #("email", object([#("type", string("keyword"))])),
 ///             ]),
 ///           ),
 ///         ]),
 ///       ),
 ///     ])
-///   document.create_index(opensearch, index, json.to_string(mapping))
+///   create_index(index, to_string(mapping), opensearch)
 /// }
 /// ```
 pub fn create_index(
-  client: Client,
   index_name: String,
   mapping_json: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
-  send(client, Put, [index_name], mapping_json)
+  send(Put, [index_name], mapping_json, client)
 }
 
 /// Delete an index
@@ -300,7 +300,7 @@ pub fn create_index(
 ///
 /// ## Errors
 ///
-/// The errors of `client.send_request`: `Rejected(status, body)` when
+/// The errors of `client.run_request`: `Rejected(status, body)` when
 /// OpenSearch answers with status 400 or more (for example `index_not_found_exception`),
 /// `Unavailable` or `TimedOut` when no answer comes.
 ///
@@ -311,24 +311,24 @@ pub fn create_index(
 ///
 /// ## Example
 ///
-/// ### Delete an index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_delete_index.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Delete an index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_delete_index.gleam#L3-L11"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
-/// import dream_opensearch/client.{type Client}
-/// import dream_opensearch/document
+/// import dream_opensearch/client.{type Client, format_error}
+/// import dream_opensearch/document.{delete_index}
 ///
-/// pub fn delete_old_index(opensearch: Client, index: String) -> String {
-///   case document.delete_index(opensearch, index) {
+/// pub fn delete_old_index(index: String, opensearch: Client) -> String {
+///   case delete_index(index, opensearch) {
 ///     Ok(_response) -> "Index deleted"
-///     Error(error) -> "Error: " <> client.describe_error(error)
+///     Error(error) -> "Error: " <> format_error(error)
 ///   }
 /// }
 /// ```
 pub fn delete_index(
-  client: Client,
   index_name: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
-  send(client, Delete, [index_name], "")
+  send(Delete, [index_name], "", client)
 }
 
 /// Bulk index documents
@@ -349,7 +349,7 @@ pub fn delete_index(
 ///
 /// ## Errors
 ///
-/// The errors of `client.send_request`: `Rejected(status, body)` when
+/// The errors of `client.run_request`: `Rejected(status, body)` when
 /// OpenSearch answers with status 400 or more,
 /// `Unavailable` or `TimedOut` when no answer comes.
 ///
@@ -359,15 +359,15 @@ pub fn delete_index(
 ///
 /// ## Example
 ///
-/// ### Index two documents in one request <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/doc_document_bulk.gleam#L3-L22"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+/// ### Index two documents in one request <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/doc_document_bulk.gleam#L3-L22"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 ///
 /// ```gleam
 /// import dream_opensearch/client.{type Client, type OpenSearchError}
-/// import dream_opensearch/document
+/// import dream_opensearch/document.{bulk}
 ///
 /// pub fn bulk_index_users(
-///   opensearch: Client,
 ///   index: String,
+///   opensearch: Client,
 /// ) -> Result(String, OpenSearchError) {
 ///   // NDJSON format: action and document on alternating lines
 ///   let ndjson =
@@ -380,52 +380,56 @@ pub fn delete_index(
 ///     <> "\", \"_id\": \"2\" } }\n"
 ///     <> "{ \"name\": \"Bob\", \"email\": \"bob@example.com\" }\n"
 ///
-///   document.bulk(opensearch, ndjson)
+///   bulk(ndjson, opensearch)
 /// }
 /// ```
-pub fn bulk(client: Client, ndjson: String) -> Result(String, OpenSearchError) {
-  send(client, Post, ["_bulk"], ndjson)
+pub fn bulk(ndjson: String, client: Client) -> Result(String, OpenSearchError) {
+  send(Post, ["_bulk"], ndjson, client)
 }
 
 /// Sends a request to the path made of `segments`. Every function of this
 /// module sends its request here, so every index name and document ID in a
 /// path is percent-encoded.
 fn send(
-  client: Client,
   method: Method,
   segments: List(String),
   body: String,
+  client: Client,
 ) -> Result(String, OpenSearchError) {
   let path =
     segments
-    |> map(fn(segment) { "/" <> encode_segment(segment) })
+    |> map(create_path_part)
     |> concat
-  client.send_request(client, method, path, body)
+  client.run_request(method, path, body, client)
 }
 
 /// Percent-encodes one path segment: each byte of the UTF-8 form of
 /// `segment` that is not in the RFC 3986 unreserved set
 /// (`A-Z a-z 0-9 - . _ ~`) becomes `%` and two upper-case hex digits. So
 /// `/`, `#`, `?`, `%` and spaces in a name or an ID stay part of it.
-fn encode_segment(segment: String) -> String {
+fn create_path_part(segment: String) -> String {
+  "/" <> serialize_segment(segment)
+}
+
+fn serialize_segment(segment: String) -> String {
   segment
   |> to_utf_codepoints
-  |> map(encode_codepoint)
+  |> map(serialize_codepoint)
   |> concat
 }
 
-fn encode_codepoint(codepoint: UtfCodepoint) -> String {
+fn serialize_codepoint(codepoint: UtfCodepoint) -> String {
   let character = from_utf_codepoints([codepoint])
   case is_unreserved(utf_codepoint_to_int(codepoint)) {
     True -> character
-    False -> encode_bytes(from_string(character), "")
+    False -> serialize_bytes(from_string(character), "")
   }
 }
 
-fn encode_bytes(bytes: BitArray, encoded: String) -> String {
+fn serialize_bytes(bytes: BitArray, encoded: String) -> String {
   case bytes {
     <<byte, rest:bytes>> ->
-      encode_bytes(
+      serialize_bytes(
         rest,
         encoded <> "%" <> pad_start(to_base16(byte), to: 2, with: "0"),
       )
@@ -434,11 +438,11 @@ fn encode_bytes(bytes: BitArray, encoded: String) -> String {
 }
 
 fn is_unreserved(byte: Int) -> Bool {
-  { byte >= 0x41 && byte <= 0x5A }
-  || { byte >= 0x61 && byte <= 0x7A }
-  || { byte >= 0x30 && byte <= 0x39 }
-  || byte == 0x2D
-  || byte == 0x2E
-  || byte == 0x5F
-  || byte == 0x7E
+  case byte {
+    0x2D | 0x2E | 0x5F | 0x7E -> True
+    _ if byte >= 0x41 && byte <= 0x5A -> True
+    _ if byte >= 0x61 && byte <= 0x7A -> True
+    _ if byte >= 0x30 && byte <= 0x39 -> True
+    _ -> False
+  }
 }

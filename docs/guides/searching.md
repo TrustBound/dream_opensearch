@@ -54,7 +54,7 @@ Every example in this guide is tested against OpenSearch 2.19.1 in Docker, in an
 A search is one request. You send a JSON query to `POST /<index>/_search`, and OpenSearch answers with the matching documents. In this package:
 
 - The builders in `dream_opensearch/query` return the whole request body as a string. `query.match("title", "gleam")` returns `{"query":{"match":{"title":"gleam"}}}`.
-- `document.search(client, index, query_json)` sends that string, and returns `Ok` with the response body as a string.
+- `document.search(index, query_json, client)` sends that string, and returns `Ok` with the response body as a string.
 - Reading the response is your part. You decode it with `gleam/json` into your own types.
 
 The builders cover the common single queries. For anything more, you write the query JSON yourself with `gleam/json`, as [Step 4](#step-4-combine-conditions-then-page-and-sort) shows.
@@ -73,16 +73,18 @@ The builders cover the common single queries. For anything more, you write the q
 
 Start with the part every search needs: send a query and turn the response into Gleam values. Write it once, and every search in the module uses it:
 
-### Search the books index and read the hits <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_searching_books.gleam#L6-L66"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Search the books index and read the hits <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_searching_books.gleam#L6-L53"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import dream_opensearch/client.{type Client}
-import dream_opensearch/document
-import dream_opensearch/query
-import gleam/dynamic/decode
-import gleam/int
-import gleam/json
-import gleam/result
+import dream_opensearch/client.{type Client, format_error}
+import dream_opensearch/document.{search}
+import dream_opensearch/query.{match, range, term}
+import gleam/dynamic/decode.{
+  type Decoder, bool, field, list, string, subfield, success,
+}
+import gleam/int.{to_string}
+import gleam/json.{parse}
+import gleam/result.{map_error, replace_error, try}
 
 pub type Book {
   Book(id: String, title: String, author: String, year: Int, in_stock: Bool)
@@ -95,13 +97,13 @@ pub type SearchResult {
 
 /// Sends `query_json` to `index` and reads the hits.
 pub fn search_books(
-  opensearch: Client,
   index: String,
   query_json: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  use body <- result.try(
-    document.search(opensearch, index, query_json)
-    |> result.map_error(client.describe_error),
+  use body <- try(
+    search(index, query_json, opensearch)
+    |> map_error(format_error),
   )
   search_result_from_response(body)
 }
@@ -110,40 +112,25 @@ pub fn search_books(
 pub fn search_result_from_response(
   body: String,
 ) -> Result(SearchResult, String) {
-  json.parse(body, search_result_decoder())
-  |> result.replace_error("Unexpected search response: " <> body)
-}
-
-fn search_result_decoder() -> decode.Decoder(SearchResult) {
-  use total <- decode.subfield(["hits", "total", "value"], decode.int)
-  use books <- decode.subfield(["hits", "hits"], decode.list(book_hit()))
-  decode.success(SearchResult(total:, books:))
-}
-
-fn book_hit() -> decode.Decoder(Book) {
-  use id <- decode.field("_id", decode.string)
-  use title <- decode.subfield(["_source", "title"], decode.string)
-  use author <- decode.subfield(["_source", "author"], decode.string)
-  use year <- decode.subfield(["_source", "year"], decode.int)
-  use in_stock <- decode.subfield(["_source", "in_stock"], decode.bool)
-  decode.success(Book(id:, title:, author:, year:, in_stock:))
+  parse(body, search_result_decoder())
+  |> replace_error("Unexpected search response: " <> body)
 }
 
 /// Full-text search in the titles.
 pub fn books_about(
-  opensearch: Client,
   index: String,
   words: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  search_books(opensearch, index, query.match("title", words))
+  search_books(index, match("title", words), opensearch)
 }
 ```
 
 `search_books` takes the index name and any query string. It sends the query with `document.search`, and gives the body to `search_result_from_response`. The other functions of the module take the index name too, so a test can use an index of its own.
 
-`books_about(opensearch, "books", "gleam")` sends this request:
+`books_about("books", "gleam", opensearch)` sends this request:
 
-### The request of books_about <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_match_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The request of books_about <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_match_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 POST /books/_search
@@ -152,7 +139,7 @@ POST /books/_search
 
 For an index that holds these two books, OpenSearch answers with this body:
 
-### The answer to the match query <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_match_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to the match query <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_match_response.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":2,"relation":"eq"},"max_score":0.21110919,"hits":[{"_index":"books","_id":"1","_score":0.21110919,"_source":{"title":"Programming Gleam","author":"Jo Lee","year":2024,"in_stock":true}},{"_index":"books","_id":"2","_score":0.160443,"_source":{"title":"Gleam for Erlang Developers","author":"Sam Park","year":2022,"in_stock":false}}]}}
@@ -167,7 +154,7 @@ The decoder reads two things from it:
 
 So `books_about` returns:
 
-### The result of books_about <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_books_about.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The result of books_about <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_books_about.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 Ok(SearchResult(total: 2, books: [Book(id: "1", title: "Programming Gleam", author: "Jo Lee", year: 2024, in_stock: True), Book(id: "2", title: "Gleam for Erlang Developers", author: "Sam Park", year: 2022, in_stock: False)]))
@@ -181,29 +168,29 @@ Keep `total` and `books` apart in your head. OpenSearch returns 10 hits unless y
 
 A match query is right for words a person types. For a value that must be exact, such as an author's name from a list, use a term query. Add this to the module:
 
-### Find the books of one author <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_searching_books.gleam#L68-L75"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Find the books of one author <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_searching_books.gleam#L55-L62"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// The books of one author, spelled exactly as stored.
 pub fn books_by(
-  opensearch: Client,
   index: String,
   author: String,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  search_books(opensearch, index, query.term("author", author))
+  search_books(index, term("author", author), opensearch)
 }
 ```
 
-`books_by(opensearch, "books", "Jo Lee")` sends:
+`books_by("books", "Jo Lee", opensearch)` sends:
 
-### The request of books_by <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_term_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The request of books_by <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_term_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 POST /books/_search
 {"query":{"term":{"author":"Jo Lee"}}}
 ```
 
-A term query does not analyze the value. It finds the documents whose field holds exactly `Jo Lee`, in that case: `books_by(opensearch, "books", "jo lee")` finds nothing. That works because `author` is a `keyword` field, which stores the value as one unit.
+A term query does not analyze the value. It finds the documents whose field holds exactly `Jo Lee`, in that case: `books_by("books", "jo lee", opensearch)` finds nothing. That works because `author` is a `keyword` field, which stores the value as one unit.
 
 A `text` field is different. OpenSearch splits it into lower-case words when it stores it, so the title `Programming Gleam` is stored as `programming` and `gleam`. A term query for `Programming Gleam` on `title` looks for that whole string among those words, and finds nothing. Use `match` on `text` fields and `term` on `keyword`, number and boolean fields.
 
@@ -213,25 +200,39 @@ A `text` field is different. OpenSearch splits it into lower-case words when it 
 
 To find the books from a span of years, use a range query:
 
-### Find the books published between two years <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_searching_books.gleam#L77-L87"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Find the books published between two years <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_searching_books.gleam#L64-L88"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 /// The books published from `first_year` to `last_year`, both included.
 pub fn books_published_between(
-  opensearch: Client,
   index: String,
   first_year: Int,
   last_year: Int,
+  opensearch: Client,
 ) -> Result(SearchResult, String) {
-  let years =
-    query.range("year", int.to_string(first_year), int.to_string(last_year))
-  search_books(opensearch, index, years)
+  let years = range("year", to_string(first_year), to_string(last_year))
+  search_books(index, years, opensearch)
+}
+
+fn search_result_decoder() -> Decoder(SearchResult) {
+  use total <- subfield(["hits", "total", "value"], decode.int)
+  use books <- subfield(["hits", "hits"], list(book_hit()))
+  success(SearchResult(total:, books:))
+}
+
+fn book_hit() -> Decoder(Book) {
+  use id <- field("_id", string)
+  use title <- subfield(["_source", "title"], string)
+  use author <- subfield(["_source", "author"], string)
+  use year <- subfield(["_source", "year"], decode.int)
+  use in_stock <- subfield(["_source", "in_stock"], bool)
+  success(Book(id:, title:, author:, year:, in_stock:))
 }
 ```
 
-`books_published_between(opensearch, "books", 2020, 2024)` sends:
+`books_published_between("books", 2020, 2024, opensearch)` sends:
 
-### The request of books_published_between <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_range_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The request of books_published_between <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_range_request.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 POST /books/_search
@@ -246,10 +247,12 @@ Both bounds are included: `gte` means greater than or equal, and `lte` means les
 
 A real search screen asks for more than one thing at once: books about Gleam, in stock, from 2020 on, newest first, ten to a page. That is a bool query with paging and a sort. The builders return complete bodies, so you cannot nest one in another. Build the whole body with `gleam/json` instead:
 
-### Build a bool query with paging and sorting <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_searching_bool.gleam#L5-L61"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Build a bool query with paging and sorting <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_searching_bool.gleam#L5-L60"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
-import gleam/json
+import gleam/json.{
+  type Json, bool, int, object, preprocessed_array, string, to_string,
+}
 
 /// Books in stock whose title matches `words`, published in `from_year` or
 /// later, newest first, one page at a time. `page` counts from 1.
@@ -260,51 +263,48 @@ pub fn in_stock_query(
   per_page: Int,
 ) -> String {
   let bool_query =
-    json.object([
+    object([
       #(
         "bool",
-        json.object([
+        object([
           // `must` clauses decide which books match, and how well
-          #(
-            "must",
-            json.preprocessed_array([match("title", json.string(words))]),
-          ),
+          #("must", preprocessed_array([match("title", string(words))])),
           // `filter` clauses only include or exclude, with no score
           #(
             "filter",
-            json.preprocessed_array([
-              term("in_stock", json.bool(True)),
-              at_least("year", json.int(from_year)),
+            preprocessed_array([
+              term("in_stock", bool(True)),
+              at_least("year", int(from_year)),
             ]),
           ),
         ]),
       ),
     ])
-  json.object([
+  object([
     #("query", bool_query),
-    #("from", json.int({ page - 1 } * per_page)),
-    #("size", json.int(per_page)),
-    #("sort", json.preprocessed_array([newest_first()])),
+    #("from", int({ page - 1 } * per_page)),
+    #("size", int(per_page)),
+    #("sort", preprocessed_array([newest_first()])),
   ])
-  |> json.to_string
+  |> to_string
 }
 
-fn match(field: String, value: json.Json) -> json.Json {
-  json.object([#("match", json.object([#(field, value)]))])
+fn match(field: String, value: Json) -> Json {
+  object([#("match", object([#(field, value)]))])
 }
 
-fn term(field: String, value: json.Json) -> json.Json {
-  json.object([#("term", json.object([#(field, value)]))])
+fn term(field: String, value: Json) -> Json {
+  object([#("term", object([#(field, value)]))])
 }
 
-fn at_least(field: String, value: json.Json) -> json.Json {
-  json.object([
-    #("range", json.object([#(field, json.object([#("gte", value)]))])),
+fn at_least(field: String, value: Json) -> Json {
+  object([
+    #("range", object([#(field, object([#("gte", value)]))])),
   ])
 }
 
-fn newest_first() -> json.Json {
-  json.object([#("year", json.object([#("order", json.string("desc"))]))])
+fn newest_first() -> Json {
+  object([#("year", object([#("order", string("desc"))]))])
 }
 ```
 
@@ -318,23 +318,23 @@ The parts of the body:
 
 `in_stock_query("gleam", 2020, 1, 10)` returns this body:
 
-### The body of in_stock_query <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_in_stock_query.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The body of in_stock_query <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_in_stock_query.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"query":{"bool":{"must":[{"match":{"title":"gleam"}}],"filter":[{"term":{"in_stock":true}},{"range":{"year":{"gte":2020}}}]}},"from":0,"size":10,"sort":[{"year":{"order":"desc"}}]}
 ```
 
-Send it with the function from Step 1, as `search_books(opensearch, "books", in_stock_query("gleam", 2020, 1, 10))`, and you get a `SearchResult` back as before. For the two books above, that is `Ok(SearchResult(total: 1, books: [Book(id: "1", title: "Programming Gleam", author: "Jo Lee", year: 2024, in_stock: True)]))`: book 2 is about Gleam, but it is not in stock. `total` still counts every match, so you can work out the number of pages from it.
+Send it with the function from Step 1, as `search_books("books", in_stock_query("gleam", 2020, 1, 10), opensearch)`, and you get a `SearchResult` back as before. For the two books above, that is `Ok(SearchResult(total: 1, books: [Book(id: "1", title: "Programming Gleam", author: "Jo Lee", year: 2024, in_stock: True)]))`: book 2 is about Gleam, but it is not in stock. `total` still counts every match, so you can work out the number of pages from it.
 
 Note that `in_stock_query` sends no request. It is a plain function from your parameters to a string, so you can test it with no cluster, as [Test your code](#test-your-code) does.
 
 ## When a search fails
 
-`search_books` returns `Error(String)` in three kinds of cases. For a failed request, the string is the text of `client.describe_error`. For an answer of OpenSearch with status 400 or more, that text is `OpenSearch rejected the request with status <status>: ` and then the response body.
+`search_books` returns `Error(String)` in three kinds of cases. For a failed request, the string is the text of `client.format_error`. For an answer of OpenSearch with status 400 or more, that text is `OpenSearch rejected the request with status <status>: ` and then the response body.
 
 **The index does not exist.** OpenSearch answers with status 404, and the error holds this response body:
 
-### The answer for a missing index <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_missing_index.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer for a missing index <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_missing_index.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"error":{"root_cause":[{"type":"index_not_found_exception","reason":"no such index [books]","index":"books","resource.id":"books","resource.type":"index_or_alias","index_uuid":"_na_"}],"type":"index_not_found_exception","reason":"no such index [books]","index":"books","resource.id":"books","resource.type":"index_or_alias","index_uuid":"_na_"},"status":404}
@@ -342,7 +342,7 @@ Note that `in_stock_query` sends no request. It is a plain function from your pa
 
 **OpenSearch cannot read the query.** A misspelled query type, such as `matches` for `match`, gets status 400 and a body that says where the problem is:
 
-### The answer to a misspelled query <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/outputs/guide_searching_parse_error.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The answer to a misspelled query <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/outputs/guide_searching_parse_error.txt"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```text
 {"error":{"root_cause":[{"type":"parsing_exception","reason":"unknown query [matches] did you mean any of [match, match_all]?","line":1,"col":21}],"type":"parsing_exception","reason":"unknown query [matches] did you mean any of [match, match_all]?","line":1,"col":21,"caused_by":{"type":"named_object_not_found_exception","reason":"[1:21] unknown field [matches]"}},"status":400}
@@ -365,7 +365,7 @@ The search module also has two parts that you can test with no cluster at all:
 
 Add `dream_test` as a dev dependency, with the version range that this package tests with:
 
-### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### The dev dependency on dream_test <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/gleam.toml#L28-L29"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```toml
 [dev-dependencies]
@@ -374,7 +374,7 @@ dream_test = ">= 3.0.0 and < 4.0.0"
 
 Here is a test module for both parts:
 
-### Test a query builder and the response reader <a href="https://github.com/TrustBound/dream_opensearch/blob/4.1.0/test/snippets/guide_searching_testing.gleam#L5-L59"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
+### Test a query builder and the response reader <a href="https://github.com/TrustBound/dream_opensearch/blob/5.0.0/test/snippets/guide_searching_testing.gleam#L5-L59"><img align="right" alt="Tested snippet" src="https://img.shields.io/badge/%F0%9F%A7%AA_tested-snippet-lightgreen.svg?style=flat-square"></a>
 
 ```gleam
 import dream_test/matchers.{be_equal, or_fail_with, should}
@@ -446,7 +446,7 @@ Use real responses from your cluster in these tests where you can. Run the query
 
 **Only ten results.** *Symptom:* `total` says 37, but `books` holds 10. *Fix:* OpenSearch returns 10 hits unless the body has `size`. Set `from` and `size` for the page you want.
 
-**No hits right after a write.** *Symptom:* a test indexes a book and searches at once, and finds nothing. *Fix:* OpenSearch makes new documents visible at the next refresh, about once a second by default. Refresh the index before you search in tests, with `client.send_request(opensearch, http.Post, "/books/_refresh", "")`.
+**No hits right after a write.** *Symptom:* a test indexes a book and searches at once, and finds nothing. *Fix:* OpenSearch makes new documents visible at the next refresh, about once a second by default. Refresh the index before you search in tests, with `client.run_request(http.Post, "/books/_refresh", "", opensearch)`.
 
 **One bad document fails the whole page.** *Symptom:* `Unexpected search response` for a search that worked yesterday. *Fix:* a document without a field your decoder needs makes `decode.list` fail. Make that field optional in the decoder, or make sure every document has it, for example with a strict mapping. See [Managing indexes](https://github.com/TrustBound/dream_opensearch/blob/main/docs/guides/managing-indexes.md).
 

@@ -1,20 +1,20 @@
 //// Example for the `dream_opensearch/query` module doc: a custom query.
 
-import gleam/json
+import gleam/json.{object, preprocessed_array, string, to_string}
 
 pub fn build_bool_query() -> String {
-  json.object([
+  object([
     #(
       "query",
-      json.object([
+      object([
         #(
           "bool",
-          json.object([
+          object([
             #(
               "must",
-              json.preprocessed_array([
-                json.object([
-                  #("match", json.object([#("name", json.string("Alice"))])),
+              preprocessed_array([
+                object([
+                  #("match", object([#("name", string("Alice"))])),
                 ]),
               ]),
             ),
@@ -23,5 +23,5 @@ pub fn build_bool_query() -> String {
       ]),
     ),
   ])
-  |> json.to_string()
+  |> to_string()
 }

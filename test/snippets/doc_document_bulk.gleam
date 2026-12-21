@@ -1,11 +1,11 @@
 //// Example for the `document.bulk` doc.
 
 import dream_opensearch/client.{type Client, type OpenSearchError}
-import dream_opensearch/document
+import dream_opensearch/document.{bulk}
 
 pub fn bulk_index_users(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   // NDJSON format: action and document on alternating lines
   let ndjson =
@@ -18,5 +18,5 @@ pub fn bulk_index_users(
     <> "\", \"_id\": \"2\" } }\n"
     <> "{ \"name\": \"Bob\", \"email\": \"bob@example.com\" }\n"
 
-  document.bulk(opensearch, ndjson)
+  bulk(ndjson, opensearch)
 }

@@ -1,21 +1,21 @@
 //// Example for the `dream_opensearch/document` module doc: quick start.
 
-import dream_opensearch/client.{type Client, type OpenSearchError}
+import dream_opensearch/client.{type Client, type OpenSearchError, new}
 import dream_opensearch/document
-import gleam/json
+import gleam/json.{object, string, to_string}
 
 pub fn create_client() -> Result(Client, OpenSearchError) {
-  client.new("http://localhost:9200")
+  new("http://localhost:9200")
 }
 
 pub fn index_alice(
-  opensearch: Client,
   index: String,
+  opensearch: Client,
 ) -> Result(String, OpenSearchError) {
   let user =
-    json.object([
-      #("name", json.string("Alice")),
-      #("email", json.string("alice@example.com")),
+    object([
+      #("name", string("Alice")),
+      #("email", string("alice@example.com")),
     ])
-  document.index(opensearch, index, "123", json.to_string(user))
+  document.index(index, "123", to_string(user), opensearch)
 }

@@ -2,26 +2,26 @@
 //// against the real OpenSearch of `opensearch_cluster`. Each test uses its
 //// own index and deletes it.
 
-import dream_opensearch/client
+import dream_opensearch/client.{run_request}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
-import fixtures/opensearch_cluster
-import gleam/dynamic/decode
-import gleam/http
-import gleam/json
-import gleam/result
-import gleam/string
-import snippets/architecture_opensearch
+import fixtures/opensearch_cluster.{as_text, base_url_of, with_index}
+import gleam/dynamic/decode.{at}
+import gleam/http.{Get}
+import gleam/json.{parse}
+import gleam/result.{map, replace_error, try}
+import gleam/string.{replace}
+import snippets/architecture_opensearch.{create_client, index_log_entry}
 
 pub fn tests() -> TestSuite {
   describe("architecture snippet", [
     it("create client uses localhost 9200", fn() {
       // Arrange
-      let opensearch = architecture_opensearch.create_client()
+      let opensearch = create_client()
 
       // Act
-      let base_url = result.map(opensearch, opensearch_cluster.base_url_of)
+      let base_url = map(opensearch, base_url_of)
 
       // Assert
       base_url
@@ -32,22 +32,17 @@ pub fn tests() -> TestSuite {
     it("index log entry stores the message under doc-id-123", fn() {
       // Act
       let stored = {
-        use opensearch, index <- opensearch_cluster.with_index("logs")
-        use _ <- result.try(
-          architecture_opensearch.index_log_entry(opensearch, index, "Started")
-          |> opensearch_cluster.as_text,
+        use opensearch, index <- with_index("logs")
+        use _ <- try(
+          index_log_entry(index, "Started", opensearch)
+          |> as_text,
         )
-        use body <- result.try(
-          client.send_request(
-            opensearch,
-            http.Get,
-            "/" <> index <> "/_doc/doc-id-123",
-            "",
-          )
-          |> opensearch_cluster.as_text,
+        use body <- try(
+          run_request(Get, "/" <> index <> "/_doc/doc-id-123", "", opensearch)
+          |> as_text,
         )
-        json.parse(body, decode.at(["_source", "message"], decode.string))
-        |> result.replace_error("Unexpected document: " <> body)
+        parse(body, at(["_source", "message"], decode.string))
+        |> replace_error("Unexpected document: " <> body)
       }
 
       // Assert
@@ -59,11 +54,11 @@ pub fn tests() -> TestSuite {
     it("index log entry returns the created response body", fn() {
       // Act
       let answered = {
-        use opensearch, index <- opensearch_cluster.with_index("logs")
+        use opensearch, index <- with_index("logs")
         // The index name varies, so put the name of the example in its place
-        architecture_opensearch.index_log_entry(opensearch, index, "Started")
-        |> result.map(string.replace(_, index, "logs"))
-        |> opensearch_cluster.as_text
+        index_log_entry(index, "Started", opensearch)
+        |> map(replace(_, index, "logs"))
+        |> as_text
       }
 
       // Assert

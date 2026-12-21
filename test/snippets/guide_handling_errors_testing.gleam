@@ -2,12 +2,12 @@
 ////
 //// Tests the error handling with real errors of the client.
 
-import dream_opensearch/client.{InvalidUrl, Rejected, Unavailable}
-import dream_opensearch/document
+import dream_opensearch/client.{InvalidUrl, Rejected, Unavailable, new}
+import dream_opensearch/document.{delete}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
-import gleam/result
+import gleam/result.{map_error}
 import snippets/guide_handling_errors_classify.{
   ErrorDetails, error_details, worth_a_retry,
 }
@@ -36,12 +36,12 @@ pub fn tests() -> TestSuite {
     it("retries a refused connection", fn() {
       // Arrange
       // Nothing listens on port 1
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
       let retry =
-        document.delete(opensearch, "books", "1")
-        |> result.map_error(worth_a_retry)
+        delete("books", "1", opensearch)
+        |> map_error(worth_a_retry)
 
       // Assert
       retry
@@ -51,11 +51,11 @@ pub fn tests() -> TestSuite {
     }),
     it("does not retry a URL with no scheme", fn() {
       // Act
-      let created = client.new("localhost:9200")
+      let created = new("localhost:9200")
 
       // Assert
       created
-      |> result.map_error(fn(error) { #(error, worth_a_retry(error)) })
+      |> map_error(fn(error) { #(error, worth_a_retry(error)) })
       |> should
       |> be_equal(
         Error(#(InvalidUrl("the URL scheme must be http or https"), False)),
@@ -64,10 +64,10 @@ pub fn tests() -> TestSuite {
     }),
     it("gives the reason of an unavailable cluster", fn() {
       // Arrange
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let deleted = document.delete(opensearch, "books", "1")
+      let deleted = delete("books", "1", opensearch)
 
       // Assert
       deleted

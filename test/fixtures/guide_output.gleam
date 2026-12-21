@@ -8,15 +8,9 @@
 
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
-import gleam/json
-import gleam/result
-import gleam/string
-
-@external(erlang, "guide_output_ffi", "read_file")
-fn read_file(path: String) -> Result(String, Nil)
-
-@external(erlang, "guide_output_ffi", "without_keys")
-fn without_keys(term: Dynamic, keys: List(String)) -> Dynamic
+import gleam/json.{parse}
+import gleam/result.{map, replace_error}
+import gleam/string.{inspect, replace}
 
 /// The text of `test/outputs/<name>.txt`, with its final line break. When
 /// the file cannot be read, a message that names the file, so the test
@@ -36,7 +30,7 @@ pub fn lines(text: String) -> String {
 
 /// `value` printed with `string.inspect`, as one line of an output file.
 pub fn inspected(value: anything) -> String {
-  lines(string.inspect(value))
+  lines(inspect(value))
 }
 
 /// A method, a path and an optional body, as the guides show a request:
@@ -54,9 +48,9 @@ pub fn stable_json(
   body: String,
   varying: List(String),
 ) -> Result(Dynamic, String) {
-  json.parse(body, decode.dynamic)
-  |> result.map(without_keys(_, varying))
-  |> result.replace_error("Not JSON: " <> body)
+  parse(body, decode.dynamic)
+  |> map(without_keys(_, varying))
+  |> replace_error("Not JSON: " <> body)
 }
 
 /// Like `stable_json`, for a body from an index of a test: every
@@ -68,7 +62,7 @@ pub fn stable_body(
   shown_index: String,
   varying: List(String),
 ) -> Result(Dynamic, String) {
-  stable_json(string.replace(body, test_index, shown_index), varying)
+  stable_json(replace(body, test_index, shown_index), varying)
 }
 
 /// The stable fields of the output file `name`, as `stable_json` reads them.
@@ -78,3 +72,9 @@ pub fn stable_file(
 ) -> Result(Dynamic, String) {
   stable_json(file(name), varying)
 }
+
+@external(erlang, "guide_output_ffi", "read_file")
+fn read_file(path: String) -> Result(String, Nil)
+
+@external(erlang, "guide_output_ffi", "without_keys")
+fn without_keys(term: Dynamic, keys: List(String)) -> Dynamic

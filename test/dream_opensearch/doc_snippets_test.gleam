@@ -5,8 +5,8 @@
 //// own index from `opensearch_cluster.with_index` and deletes it at the end.
 //// The tests check what each example stores, finds or returns.
 
-import dream_opensearch/client.{send_request}
-import dream_opensearch/document.{create_index}
+import dream_opensearch/client.{run_request}
+import dream_opensearch/document.{create_index, search}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
@@ -18,7 +18,7 @@ import fixtures/opensearch_cluster.{
   rejected_body, with_index,
 }
 import fixtures/opensearch_test_server.{unused_port}
-import gleam/dynamic/decode.{at, bool, subfield, success}
+import gleam/dynamic/decode.{at, bool, field, subfield, success}
 import gleam/http.{Get}
 import gleam/int.{to_string}
 import gleam/json.{parse}
@@ -63,11 +63,11 @@ pub fn tests() -> TestSuite {
         let stored = {
           use opensearch, index <- with_index("users")
           use body <- try(
-            doc_client_quick_start.index_alice(opensearch, index)
+            doc_client_quick_start.index_alice(index, opensearch)
             |> as_text,
           )
           use outcome <- try(result_field(body))
-          use name <- try(stored_field(opensearch, index, "name"))
+          use name <- try(stored_field(index, "name", opensearch))
           Ok(#(outcome, name))
         }
 
@@ -78,7 +78,7 @@ pub fn tests() -> TestSuite {
         |> or_fail_with("Alice should be stored under 123")
       }),
     ]),
-    group("client.describe_error", [
+    group("client.format_error", [
       it("health line says OpenSearch is healthy", fn() {
         // Arrange
         let opensearch = opensearch_cluster.client()
@@ -133,21 +133,21 @@ pub fn tests() -> TestSuite {
         |> or_fail_with("create client with credentials keeps the url")
       }),
     ]),
-    group("client.send_request", [
+    group("client.run_request", [
       it("get user returns the stored document", fn() {
         // Act
         let fetched = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            document.index(opensearch, index, "123", "{\"name\":\"Alice\"}")
+            document.index(index, "123", "{\"name\":\"Alice\"}", opensearch)
             |> as_text,
           )
           use body <- try(
-            get_user(opensearch, index)
+            get_user(index, opensearch)
             |> as_text,
           )
           let decoder = {
-            use found <- decode.field("found", bool)
+            use found <- field("found", bool)
             use name <- subfield(["_source", "name"], decode.string)
             success(#(found, name))
           }
@@ -166,10 +166,10 @@ pub fn tests() -> TestSuite {
         let fetched = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            create_index(opensearch, index, "{}")
+            create_index(index, "{}", opensearch)
             |> as_text,
           )
-          get_user(opensearch, index)
+          get_user(index, opensearch)
           |> rejected_body
           |> map_error(parse(_, at(["found"], bool)))
           |> Ok
@@ -199,10 +199,10 @@ pub fn tests() -> TestSuite {
         let stored = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            doc_document_quick_start.index_alice(opensearch, index)
+            doc_document_quick_start.index_alice(index, opensearch)
             |> as_text,
           )
-          stored_field(opensearch, index, "email")
+          stored_field(index, "email", opensearch)
         }
 
         // Assert
@@ -217,7 +217,7 @@ pub fn tests() -> TestSuite {
         // Act
         let reported = {
           use opensearch, index <- with_index("users")
-          Ok(doc_document_index.index_alice(opensearch, index))
+          Ok(doc_document_index.index_alice(index, opensearch))
         }
 
         // Assert
@@ -229,7 +229,7 @@ pub fn tests() -> TestSuite {
       it("index alice reports the error body of a refused index name", fn() {
         // Act
         let reported =
-          doc_document_index.index_alice(opensearch_cluster.client(), "Users")
+          doc_document_index.index_alice("Users", opensearch_cluster.client())
 
         // Assert
         reported
@@ -255,7 +255,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found = {
           use opensearch, index <- with_index("users")
-          search_for_alice(opensearch, index)
+          search_for_alice(index, opensearch)
           |> map_error(error_type_and_status)
           |> Ok
         }
@@ -273,10 +273,10 @@ pub fn tests() -> TestSuite {
         let reported = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            document.index(opensearch, index, "123", "{\"name\":\"Alice\"}")
+            document.index(index, "123", "{\"name\":\"Alice\"}", opensearch)
             |> as_text,
           )
-          Ok(delete_user(opensearch, index))
+          Ok(delete_user(index, opensearch))
         }
 
         // Assert
@@ -290,11 +290,11 @@ pub fn tests() -> TestSuite {
         let reported = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            create_index(opensearch, index, "{}")
+            create_index(index, "{}", opensearch)
             |> as_text,
           )
           // The index name varies, so put the name of the example in its place
-          delete_user(opensearch, index)
+          delete_user(index, opensearch)
           |> replace(index, "users")
           |> Ok
         }
@@ -314,7 +314,7 @@ pub fn tests() -> TestSuite {
         let created = {
           use opensearch, index <- with_index("users")
           // The index name varies, so put the name of the example in its place
-          create_users_index(opensearch, index)
+          create_users_index(index, opensearch)
           |> map(replace(_, index, "users"))
           |> as_text
         }
@@ -332,11 +332,11 @@ pub fn tests() -> TestSuite {
         let mapped = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            create_users_index(opensearch, index)
+            create_users_index(index, opensearch)
             |> as_text,
           )
           use body <- try(
-            send_request(opensearch, Get, "/" <> index <> "/_mapping", "")
+            run_request(Get, "/" <> index <> "/_mapping", "", opensearch)
             |> as_text,
           )
           parse(
@@ -360,10 +360,10 @@ pub fn tests() -> TestSuite {
         let created = {
           use opensearch, index <- with_index("users")
           use _ <- try(
-            create_users_index(opensearch, index)
+            create_users_index(index, opensearch)
             |> as_text,
           )
-          create_users_index(opensearch, index)
+          create_users_index(index, opensearch)
           |> map_error(error_type_and_status)
           |> Ok
         }
@@ -381,10 +381,10 @@ pub fn tests() -> TestSuite {
         let reported = {
           use opensearch, index <- with_index("old_index")
           use _ <- try(
-            create_index(opensearch, index, "{}")
+            create_index(index, "{}", opensearch)
             |> as_text,
           )
-          Ok(delete_old_index(opensearch, index))
+          Ok(delete_old_index(index, opensearch))
         }
 
         // Assert
@@ -398,7 +398,7 @@ pub fn tests() -> TestSuite {
         let reported = {
           use opensearch, index <- with_index("old_index")
           // The index name varies, so put the name of the example in its place
-          delete_old_index(opensearch, index)
+          delete_old_index(index, opensearch)
           |> replace(index, "old_index")
           |> Ok
         }
@@ -418,16 +418,16 @@ pub fn tests() -> TestSuite {
         let loaded = {
           use opensearch, index <- with_index("users")
           use body <- try(
-            bulk_index_users(opensearch, index)
+            bulk_index_users(index, opensearch)
             |> as_text,
           )
           use errors <- try(
             parse(body, at(["errors"], bool))
             |> replace_error("Unexpected bulk response: " <> body),
           )
-          use Nil <- try(refresh(opensearch, index))
+          use Nil <- try(refresh(index, opensearch))
           use counted <- try(
-            send_request(opensearch, Get, "/" <> index <> "/_count", "")
+            run_request(Get, "/" <> index <> "/_count", "", opensearch)
             |> as_text,
           )
           parse(counted, at(["count"], decode.int))
@@ -480,8 +480,8 @@ pub fn tests() -> TestSuite {
       it("the bool query finds Alice", fn() {
         // Act
         let found =
-          found_ids("users", users, fn(opensearch, index) {
-            document.search(opensearch, index, build_bool_query())
+          found_ids("users", users, fn(index, opensearch) {
+            search(index, build_bool_query(), opensearch)
           })
 
         // Assert

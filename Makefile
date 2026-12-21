@@ -20,11 +20,11 @@ search-down:
 
 # Build the package
 build:
-	@gleam build
+	@gleam build --warnings-as-errors
 
 # Format the code
 format:
-	@gleam format src test
+	@gleam format src test dev
 
 # Format check, build, tests, docs build and snippet check (what CI runs)
 check:

@@ -3,7 +3,7 @@
 //// Tests the user store with a saved search response and with a cluster
 //// that cannot be reached.
 
-import dream_opensearch/client
+import dream_opensearch/client.{new}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, it}
@@ -31,10 +31,10 @@ pub fn tests() -> TestSuite {
     it("returns the connection error when no cluster listens", fn() {
       // Arrange
       // Nothing listens on port 1
-      let assert Ok(opensearch) = client.new("http://127.0.0.1:1")
+      let assert Ok(opensearch) = new("http://127.0.0.1:1")
 
       // Act
-      let users = find_users_by_name(opensearch, "users", "alice")
+      let users = find_users_by_name("users", "alice", opensearch)
 
       // Assert
       users
