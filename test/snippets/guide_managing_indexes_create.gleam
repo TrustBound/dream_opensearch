@@ -4,29 +4,29 @@
 //// creates it only when it is missing.
 
 import dream_opensearch/client.{type Client, type OpenSearchError, Rejected}
-import dream_opensearch/document
-import gleam/dynamic/decode
-import gleam/json
-import gleam/result
+import dream_opensearch/document.{create_index}
+import gleam/dynamic/decode.{at}
+import gleam/json.{type Json, int, object, parse, to_string}
+import gleam/result.{replace, try_recover}
 
 /// The settings and the mapping of an index for books.
 pub fn books_index_body() -> String {
-  json.object([
+  object([
     #(
       "settings",
-      json.object([
-        #("number_of_shards", json.int(1)),
-        #("number_of_replicas", json.int(1)),
+      object([
+        #("number_of_shards", int(1)),
+        #("number_of_replicas", int(1)),
       ]),
     ),
     #(
       "mappings",
-      json.object([
+      object([
         // Refuse documents with fields that the mapping does not name
         #("dynamic", json.string("strict")),
         #(
           "properties",
-          json.object([
+          object([
             #("title", field_type("text")),
             #("author", field_type("keyword")),
             #("year", field_type("integer")),
@@ -36,11 +36,7 @@ pub fn books_index_body() -> String {
       ]),
     ),
   ])
-  |> json.to_string
-}
-
-fn field_type(name: String) -> json.Json {
-  json.object([#("type", json.string(name))])
+  |> to_string
 }
 
 /// Creates the index `index_name` for books.
@@ -48,8 +44,8 @@ pub fn create_books_index(
   opensearch: Client,
   index_name: String,
 ) -> Result(Nil, OpenSearchError) {
-  document.create_index(opensearch, index_name, books_index_body())
-  |> result.replace(Nil)
+  create_index(opensearch, index_name, books_index_body())
+  |> replace(Nil)
 }
 
 /// Creates the index `index_name` for books, unless it already exists.
@@ -58,7 +54,11 @@ pub fn ensure_books_index(
   index_name: String,
 ) -> Result(Nil, OpenSearchError) {
   create_books_index(opensearch, index_name)
-  |> result.try_recover(accept_existing)
+  |> try_recover(accept_existing)
+}
+
+fn field_type(name: String) -> Json {
+  object([#("type", json.string(name))])
 }
 
 fn accept_existing(error: OpenSearchError) -> Result(Nil, OpenSearchError) {
@@ -72,7 +72,7 @@ fn accept_existing_body(
   error: OpenSearchError,
   body: String,
 ) -> Result(Nil, OpenSearchError) {
-  case json.parse(body, decode.at(["error", "type"], decode.string)) {
+  case parse(body, at(["error", "type"], decode.string)) {
     Ok("resource_already_exists_exception") -> Ok(Nil)
     _ -> Error(error)
   }

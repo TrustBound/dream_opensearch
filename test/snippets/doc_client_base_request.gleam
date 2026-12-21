@@ -1,8 +1,8 @@
 //// Example for the `client.base_request` doc.
 
-import dream_http_client/client as http_client
-import dream_opensearch/client.{type Client}
+import dream_http_client/client.{get_host} as _
+import dream_opensearch/client.{type Client, base_request}
 
 pub fn host_of(opensearch: Client) -> String {
-  http_client.get_host(client.base_request(opensearch))
+  get_host(base_request(opensearch))
 }

@@ -6,7 +6,7 @@
 //// The tests check what each example stores, finds or returns.
 
 import dream_opensearch/client.{send_request}
-import dream_opensearch/document.{create_index}
+import dream_opensearch/document.{create_index, search}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
@@ -18,7 +18,7 @@ import fixtures/opensearch_cluster.{
   rejected_body, with_index,
 }
 import fixtures/opensearch_test_server.{unused_port}
-import gleam/dynamic/decode.{at, bool, subfield, success}
+import gleam/dynamic/decode.{at, bool, field, subfield, success}
 import gleam/http.{Get}
 import gleam/int.{to_string}
 import gleam/json.{parse}
@@ -147,7 +147,7 @@ pub fn tests() -> TestSuite {
             |> as_text,
           )
           let decoder = {
-            use found <- decode.field("found", bool)
+            use found <- field("found", bool)
             use name <- subfield(["_source", "name"], decode.string)
             success(#(found, name))
           }
@@ -481,7 +481,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           found_ids("users", users, fn(opensearch, index) {
-            document.search(opensearch, index, build_bool_query())
+            search(opensearch, index, build_bool_query())
           })
 
         // Assert

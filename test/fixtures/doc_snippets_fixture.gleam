@@ -10,40 +10,6 @@ import gleam/list.{sort, try_map}
 import gleam/result.{map, replace_error, try}
 import gleam/string.{compare}
 
-/// Alice, active, and Bob, inactive, as users 1 and 2.
-pub const users = [
-  #(
-    "1",
-    "{\"name\":\"Alice\",\"email\":\"alice@example.com\",\"status\":\"active\"}",
-  ),
-  #(
-    "2",
-    "{\"name\":\"Bob\",\"email\":\"bob@example.com\",\"status\":\"inactive\"}",
-  ),
-]
-
-/// Three products, at the prices 5, 50 and 500.
-pub const products = [
-  #("1", "{\"name\":\"Pen\",\"price\":5}"),
-  #("2", "{\"name\":\"Lamp\",\"price\":50}"),
-  #("3", "{\"name\":\"Desk\",\"price\":500}"),
-]
-
-/// Indexes each `#(id, json)` of `documents` in `index`, then refreshes it.
-fn load(
-  opensearch: Client,
-  index: String,
-  documents: List(#(String, String)),
-) -> Result(Nil, String) {
-  use _ <- try(
-    try_map(documents, fn(entry) {
-      document.index(opensearch, index, entry.0, entry.1)
-    })
-    |> as_text,
-  )
-  refresh(opensearch, index)
-}
-
 /// Runs `search` on a new index with `documents`, and returns the IDs of the
 /// hits, sorted.
 pub fn found_ids(
@@ -78,4 +44,38 @@ pub fn stored_field(
 pub fn result_field(body: String) -> Result(String, String) {
   parse(body, at(["result"], decode.string))
   |> replace_error("Unexpected response: " <> body)
+}
+
+/// Alice, active, and Bob, inactive, as users 1 and 2.
+pub const users = [
+  #(
+    "1",
+    "{\"name\":\"Alice\",\"email\":\"alice@example.com\",\"status\":\"active\"}",
+  ),
+  #(
+    "2",
+    "{\"name\":\"Bob\",\"email\":\"bob@example.com\",\"status\":\"inactive\"}",
+  ),
+]
+
+/// Three products, at the prices 5, 50 and 500.
+pub const products = [
+  #("1", "{\"name\":\"Pen\",\"price\":5}"),
+  #("2", "{\"name\":\"Lamp\",\"price\":50}"),
+  #("3", "{\"name\":\"Desk\",\"price\":500}"),
+]
+
+/// Indexes each `#(id, json)` of `documents` in `index`, then refreshes it.
+fn load(
+  opensearch: Client,
+  index: String,
+  documents: List(#(String, String)),
+) -> Result(Nil, String) {
+  use _ <- try(
+    try_map(documents, fn(entry) {
+      document.index(opensearch, index, entry.0, entry.1)
+    })
+    |> as_text,
+  )
+  refresh(opensearch, index)
 }

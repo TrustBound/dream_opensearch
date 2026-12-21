@@ -12,28 +12,32 @@
 import dream_errors.{Failed}
 import dream_opensearch/client.{
   InvalidResponseBody, InvalidUrl, NoRecording, Rejected, TimedOut, Unavailable,
+  describe_error, new, send_request,
 }
-import dream_opensearch/document
+import dream_opensearch/document.{create_index, search}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
 import fixtures/guide_handling_errors_fixture.{
   client_for, is_missing_index_on_read, labelled, search_books,
 }
-import fixtures/guide_output
-import fixtures/guide_responses
-import fixtures/opensearch_cluster
-import fixtures/opensearch_test_server.{
-  CloseWithoutAnswer, HoldWithoutAnswer, RespondBytes,
+import fixtures/guide_output.{file, lines, stable_file, stable_json}
+import fixtures/guide_responses.{bad_gateway_page, cluster_not_ready}
+import fixtures/opensearch_cluster.{
+  rejected_body, secured_base_url, with_index, with_two_indexes,
 }
-import gleam/http
+import fixtures/opensearch_test_server.{
+  CloseWithoutAnswer, HoldWithoutAnswer, RespondBytes, await_request, base_url,
+  port, request_line, start, start_sequence, unreachable_base_url,
+}
+import gleam/http.{Head}
 import gleam/list
-import gleam/result
-import gleam/string
-import snippets/guide_handling_errors_classify
-import snippets/guide_handling_errors_log
+import gleam/result.{map_error, try}
+import gleam/string.{inspect, replace}
+import snippets/guide_handling_errors_classify.{error_details, worth_a_retry}
+import snippets/guide_handling_errors_log.{failure_line}
 import snippets/guide_handling_errors_not_found.{is_missing_index}
-import snippets/guide_handling_errors_timeout
+import snippets/guide_handling_errors_timeout.{client_with_timeout}
 
 pub fn tests() -> TestSuite {
   describe("handling errors guide", [
@@ -69,12 +73,11 @@ pub fn tests() -> TestSuite {
       it("a server that closes the connection with no answer", fn() {
         // Arrange
         let server =
-          opensearch_test_server.start_sequence([
+          start_sequence([
             CloseWithoutAnswer,
             CloseWithoutAnswer,
           ])
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_test_server.base_url(server))
+        let opensearch = opensearch_cluster.client_for(base_url(server))
 
         // Act
         let searched = search_books(opensearch)
@@ -88,20 +91,19 @@ pub fn tests() -> TestSuite {
       it("a closed connection makes the client send a POST one time", fn() {
         // Arrange
         let server =
-          opensearch_test_server.start_sequence([
+          start_sequence([
             CloseWithoutAnswer,
             CloseWithoutAnswer,
           ])
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_test_server.base_url(server))
+        let opensearch = opensearch_cluster.client_for(base_url(server))
 
         // Act
         let searched = search_books(opensearch)
 
         // Assert
         [server, server]
-        |> list.map(opensearch_test_server.await_request)
-        |> list.map(result.map(_, opensearch_test_server.request_line))
+        |> list.map(await_request)
+        |> list.map(result.map(_, request_line))
         |> fn(requests) { #(searched, requests) }
         |> should
         |> be_equal(
@@ -115,20 +117,19 @@ pub fn tests() -> TestSuite {
       it("a closed connection makes the client send a PUT two times", fn() {
         // Arrange
         let server =
-          opensearch_test_server.start_sequence([
+          start_sequence([
             CloseWithoutAnswer,
             CloseWithoutAnswer,
           ])
-        let opensearch =
-          opensearch_cluster.client_for(opensearch_test_server.base_url(server))
+        let opensearch = opensearch_cluster.client_for(base_url(server))
 
         // Act
         let indexed = document.index(opensearch, "books", "1", "{}")
 
         // Assert
         [server, server]
-        |> list.map(opensearch_test_server.await_request)
-        |> list.map(result.map(_, opensearch_test_server.request_line))
+        |> list.map(await_request)
+        |> list.map(result.map(_, request_line))
         |> fn(requests) { #(indexed, requests) }
         |> should
         |> be_equal(
@@ -141,13 +142,8 @@ pub fn tests() -> TestSuite {
       }),
       it("a server that sends no answer within the timeout", fn() {
         // Arrange
-        let server = opensearch_test_server.start(HoldWithoutAnswer)
-        let opensearch =
-          guide_handling_errors_timeout.client_with_timeout(
-            "127.0.0.1",
-            opensearch_test_server.port(server),
-            100,
-          )
+        let server = start(HoldWithoutAnswer)
+        let opensearch = client_with_timeout("127.0.0.1", port(server), 100)
 
         // Act
         let searched = search_books(opensearch)
@@ -160,7 +156,7 @@ pub fn tests() -> TestSuite {
       }),
       it("a URL with no scheme", fn() {
         // Act
-        let created = client.new("localhost:9200")
+        let created = new("localhost:9200")
 
         // Assert
         created
@@ -170,7 +166,7 @@ pub fn tests() -> TestSuite {
       }),
       it("a URL that cannot be parsed", fn() {
         // Act
-        let created = client.new("http://[::1")
+        let created = new("http://[::1")
 
         // Assert
         created
@@ -180,7 +176,7 @@ pub fn tests() -> TestSuite {
       }),
       it("a password with a bare percent sign", fn() {
         // Act
-        let created = client.new("http://admin:p%zz@localhost:9200")
+        let created = new("http://admin:p%zz@localhost:9200")
 
         // Assert
         created
@@ -195,30 +191,26 @@ pub fn tests() -> TestSuite {
       it("an OpenSearch error comes back as its status and body", fn() {
         // Act
         let searched = {
-          use opensearch, index <- opensearch_cluster.with_index("books")
-          case document.search(opensearch, index, "{}") {
+          use opensearch, index <- with_index("books")
+          case search(opensearch, index, "{}") {
             Ok(body) -> Error("Expected a 404, got: " <> body)
             // The index name varies, so put the name of the guide in its place
             Error(Rejected(status: 404, body:)) ->
-              guide_output.stable_json(string.replace(body, index, "books"), [])
-            Error(error) -> Error(client.describe_error(error))
+              stable_json(replace(body, index, "books"), [])
+            Error(error) -> Error(describe_error(error))
           }
         }
 
         // Assert
         searched
         |> should
-        |> be_equal(
-          guide_output.stable_file("guide_handling_errors_missing_index", []),
-        )
+        |> be_equal(stable_file("guide_handling_errors_missing_index", []))
         |> or_fail_with("Expected the error body")
       }),
       it("a plain text 401 comes back as its body", fn() {
         // Act
         let searched =
-          search_books(
-            opensearch_cluster.client_for(opensearch_cluster.secured_base_url()),
-          )
+          search_books(opensearch_cluster.client_for(secured_base_url()))
 
         // Assert
         searched
@@ -229,8 +221,8 @@ pub fn tests() -> TestSuite {
       it("an error status with no body has an empty body", fn() {
         // Act
         let checked = {
-          use opensearch, index <- opensearch_cluster.with_index("books")
-          Ok(client.send_request(opensearch, http.Head, "/" <> index, ""))
+          use opensearch, index <- with_index("books")
+          Ok(send_request(opensearch, Head, "/" <> index, ""))
         }
 
         // Assert
@@ -254,23 +246,18 @@ pub fn tests() -> TestSuite {
       it("tells a missing index from a missing document", fn() {
         // Arrange
         let found = {
-          use opensearch, existing, missing <- opensearch_cluster.with_two_indexes(
-            "users",
-          )
-          use _ <- result.try(
-            document.create_index(opensearch, existing, "{}")
-            |> result.map_error(string.inspect),
+          use opensearch, existing, missing <- with_two_indexes("users")
+          use _ <- try(
+            create_index(opensearch, existing, "{}")
+            |> map_error(inspect),
           )
 
           // Act
-          use document_missing <- result.try(is_missing_index_on_read(
+          use document_missing <- try(is_missing_index_on_read(
             opensearch,
             existing,
           ))
-          use index_missing <- result.try(is_missing_index_on_read(
-            opensearch,
-            missing,
-          ))
+          use index_missing <- try(is_missing_index_on_read(opensearch, missing))
           Ok([document_missing, index_missing])
         }
 
@@ -305,38 +292,35 @@ pub fn tests() -> TestSuite {
       it("error_details reads the type and the reason", fn() {
         // Act
         let details = {
-          use opensearch, index <- opensearch_cluster.with_index("books")
-          document.search(opensearch, index, "{}")
+          use opensearch, index <- with_index("books")
+          search(opensearch, index, "{}")
           // The index name varies, so put the name of the guide in its place
-          |> opensearch_cluster.rejected_body
-          |> result.map_error(string.replace(_, index, "books"))
-          |> result.map_error(Rejected(status: 404, body: _))
-          |> result.map_error(guide_handling_errors_classify.error_details)
+          |> rejected_body
+          |> map_error(replace(_, index, "books"))
+          |> map_error(Rejected(status: 404, body: _))
+          |> map_error(error_details)
           |> Ok
         }
 
         // Assert
         details
-        |> result.map(result.map_error(_, labelled))
+        |> result.map(map_error(_, labelled))
         |> should
-        |> be_equal(
-          Ok(Error(guide_output.file("guide_handling_errors_classified"))),
-        )
+        |> be_equal(Ok(Error(file("guide_handling_errors_classified"))))
         |> or_fail_with("Expected a 404 index_not_found_exception")
       }),
       it("error_details has no details for the other errors", fn() {
         // Arrange
         let errors = [
           Rejected(status: 401, body: "Unauthorized"),
-          Rejected(status: 502, body: guide_responses.bad_gateway_page),
+          Rejected(status: 502, body: bad_gateway_page),
           Rejected(status: 404, body: ""),
           Unavailable("Connection failed: Connection refused"),
           TimedOut(timeout_ms: 30_000),
         ]
 
         // Act
-        let details =
-          list.map(errors, guide_handling_errors_classify.error_details)
+        let details = list.map(errors, error_details)
 
         // Assert
         details
@@ -352,15 +336,14 @@ pub fn tests() -> TestSuite {
           Unavailable("Connection failed: Connection refused"),
           Unavailable("Remote closed connection"),
           TimedOut(timeout_ms: 30_000),
-          Rejected(status: 503, body: guide_responses.cluster_not_ready),
+          Rejected(status: 503, body: cluster_not_ready),
           Rejected(status: 429, body: ""),
-          Rejected(status: 502, body: guide_responses.bad_gateway_page),
+          Rejected(status: 502, body: bad_gateway_page),
           Rejected(status: 504, body: ""),
         ]
 
         // Act
-        let answers =
-          list.map(errors, guide_handling_errors_classify.worth_a_retry)
+        let answers = list.map(errors, worth_a_retry)
 
         // Assert
         answers
@@ -380,8 +363,7 @@ pub fn tests() -> TestSuite {
         ]
 
         // Act
-        let answers =
-          list.map(errors, guide_handling_errors_classify.worth_a_retry)
+        let answers = list.map(errors, worth_a_retry)
 
         // Assert
         answers
@@ -399,10 +381,8 @@ pub fn tests() -> TestSuite {
           )
 
         let refused =
-          document.search(
-            opensearch_cluster.client_for(
-              opensearch_test_server.unreachable_base_url(),
-            ),
+          search(
+            opensearch_cluster.client_for(unreachable_base_url()),
             "books",
             "{}",
           )
@@ -410,18 +390,13 @@ pub fn tests() -> TestSuite {
         // Act
         let line =
           refused
-          |> result.map_error(guide_handling_errors_log.failure_line(
-            opensearch,
-            _,
-          ))
-          |> result.map_error(guide_output.lines)
+          |> map_error(failure_line(opensearch, _))
+          |> map_error(lines)
 
         // Assert
         line
         |> should
-        |> be_equal(
-          Error(guide_output.file("guide_handling_errors_failure_line")),
-        )
+        |> be_equal(Error(file("guide_handling_errors_failure_line")))
         |> or_fail_with("The log line should not hold the password")
       }),
       it("address leaves out a port that the base URL does not set", fn() {

@@ -9,21 +9,23 @@
 //// `opensearch_test_server`, because a cluster does not report the
 //// requests it got.
 
-import dream_opensearch/document
-import dream_opensearch/query
+import dream_opensearch/document.{search}
+import dream_opensearch/query.{match, term}
 import dream_test/matchers.{be_equal, or_fail_with, should}
 import dream_test/suite.{type TestSuite}
 import dream_test/unit.{describe, group, it}
-import fixtures/guide_output
+import fixtures/guide_output.{file, lines, stable_body, stable_file, stable_json}
 import fixtures/guide_searching_fixture.{
   gleam_for_erlang, labelled, learning_erlang, programming_gleam, sent_request,
   varying_fields, with_books,
 }
-import fixtures/opensearch_cluster
-import gleam/result
-import gleam/string
-import snippets/guide_searching_books.{SearchResult}
-import snippets/guide_searching_bool
+import fixtures/opensearch_cluster.{as_text, described_body, refresh, with_index}
+import gleam/result.{flatten, map, map_error, try}
+import gleam/string.{starts_with}
+import snippets/guide_searching_books.{
+  SearchResult, books_about, books_by, books_published_between, search_books,
+}
+import snippets/guide_searching_bool.{in_stock_query}
 
 pub fn tests() -> TestSuite {
   describe("searching guide", [
@@ -32,43 +34,42 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.books_about(opensearch, index, "gleam")
+            books_about(opensearch, index, "gleam")
           })
 
         // Assert
         found
-        |> result.map(labelled)
+        |> map(labelled)
         |> should
-        |> be_equal(Ok(guide_output.file("guide_searching_books_about")))
+        |> be_equal(Ok(file("guide_searching_books_about")))
         |> or_fail_with("gleam should match both Gleam titles")
       }),
       it("books_about sends a match query on the title", fn() {
         // Act
-        let sent =
-          sent_request(guide_searching_books.books_about(_, "books", "gleam"))
+        let sent = sent_request(books_about(_, "books", "gleam"))
 
         // Assert
         sent
         |> should
-        |> be_equal(Ok(guide_output.file("guide_searching_match_request")))
+        |> be_equal(Ok(file("guide_searching_match_request")))
         |> or_fail_with("Expected the request that the guide shows")
       }),
       it("OpenSearch answers the match query with both Gleam books", fn() {
         // Act
         let answer =
           with_books(fn(opensearch, index) {
-            use body <- result.try(
-              document.search(opensearch, index, query.match("title", "gleam"))
-              |> opensearch_cluster.as_text,
+            use body <- try(
+              search(opensearch, index, match("title", "gleam"))
+              |> as_text,
             )
-            guide_output.stable_body(body, index, "books", varying_fields)
+            stable_body(body, index, "books", varying_fields)
           })
-          |> result.flatten
+          |> flatten
 
         // Assert
         answer
         |> should
-        |> be_equal(guide_output.stable_file(
+        |> be_equal(stable_file(
           "guide_searching_match_response",
           varying_fields,
         ))
@@ -78,7 +79,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.books_about(opensearch, index, "rust")
+            books_about(opensearch, index, "rust")
           })
 
         // Assert
@@ -91,20 +92,19 @@ pub fn tests() -> TestSuite {
     group("step 2: term", [
       it("books_by sends a term query on the author", fn() {
         // Act
-        let sent =
-          sent_request(guide_searching_books.books_by(_, "books", "Jo Lee"))
+        let sent = sent_request(books_by(_, "books", "Jo Lee"))
 
         // Assert
         sent
         |> should
-        |> be_equal(Ok(guide_output.file("guide_searching_term_request")))
+        |> be_equal(Ok(file("guide_searching_term_request")))
         |> or_fail_with("Expected the request that the guide shows")
       }),
       it("books_by finds the books of one author", fn() {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.books_by(opensearch, index, "Jo Lee")
+            books_by(opensearch, index, "Jo Lee")
           })
 
         // Assert
@@ -123,7 +123,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.books_by(opensearch, index, "jo lee")
+            books_by(opensearch, index, "jo lee")
           })
 
         // Assert
@@ -136,11 +136,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.search_books(
-              opensearch,
-              index,
-              query.term("title", "Programming Gleam"),
-            )
+            search_books(opensearch, index, term("title", "Programming Gleam"))
           })
 
         // Assert
@@ -153,11 +149,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.search_books(
-              opensearch,
-              index,
-              query.term("in_stock", "false"),
-            )
+            search_books(opensearch, index, term("in_stock", "false"))
           })
 
         // Assert
@@ -170,30 +162,19 @@ pub fn tests() -> TestSuite {
     group("step 3: range", [
       it("books_published_between sends a range query on the year", fn() {
         // Act
-        let sent =
-          sent_request(guide_searching_books.books_published_between(
-            _,
-            "books",
-            2020,
-            2024,
-          ))
+        let sent = sent_request(books_published_between(_, "books", 2020, 2024))
 
         // Assert
         sent
         |> should
-        |> be_equal(Ok(guide_output.file("guide_searching_range_request")))
+        |> be_equal(Ok(file("guide_searching_range_request")))
         |> or_fail_with("Expected the request that the guide shows")
       }),
       it("books_published_between includes both bounds", fn() {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.books_published_between(
-              opensearch,
-              index,
-              2022,
-              2024,
-            )
+            books_published_between(opensearch, index, 2022, 2024)
           })
 
         // Assert
@@ -215,23 +196,22 @@ pub fn tests() -> TestSuite {
     group("step 4: bool, paging and sorting", [
       it("in_stock_query builds the first page", fn() {
         // Act
-        let query_json =
-          guide_searching_bool.in_stock_query("gleam", 2020, 1, 10)
+        let query_json = in_stock_query("gleam", 2020, 1, 10)
 
         // Assert
-        guide_output.lines(query_json)
+        lines(query_json)
         |> should
-        |> be_equal(guide_output.file("guide_searching_in_stock_query"))
+        |> be_equal(file("guide_searching_in_stock_query"))
         |> or_fail_with("Expected the bool query of the guide")
       }),
       it("in_stock_query finds the Gleam book in stock from 2020 on", fn() {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.search_books(
+            search_books(
               opensearch,
               index,
-              guide_searching_bool.in_stock_query("gleam", 2020, 1, 10),
+              in_stock_query("gleam", 2020, 1, 10),
             )
           })
 
@@ -245,7 +225,7 @@ pub fn tests() -> TestSuite {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.search_books(
+            search_books(
               opensearch,
               index,
               "{\"query\":{\"term\":{\"in_stock\":true}},\"from\":1,\"size\":1,"
@@ -264,75 +244,57 @@ pub fn tests() -> TestSuite {
       it("a missing index comes back as its 404 body", fn() {
         // Act
         let found = {
-          use opensearch, index <- opensearch_cluster.with_index("books")
-          case guide_searching_books.books_about(opensearch, index, "gleam") {
+          use opensearch, index <- with_index("books")
+          case books_about(opensearch, index, "gleam") {
             Ok(_) -> Error("Expected a 404 for a missing index")
             Error(text) ->
-              guide_output.stable_body(
-                opensearch_cluster.described_body(text),
-                index,
-                "books",
-                varying_fields,
-              )
+              stable_body(described_body(text), index, "books", varying_fields)
           }
         }
 
         // Assert
         found
         |> should
-        |> be_equal(guide_output.stable_file(
-          "guide_searching_missing_index",
-          varying_fields,
-        ))
+        |> be_equal(stable_file("guide_searching_missing_index", varying_fields))
         |> or_fail_with("Expected the index_not_found_exception body")
       }),
       it("a query OpenSearch cannot parse comes back as its 400 body", fn() {
         // Act
         let found =
           with_books(fn(opensearch, index) {
-            guide_searching_books.search_books(
+            search_books(
               opensearch,
               index,
               "{\"query\":{\"matches\":{\"title\":\"gleam\"}}}",
             )
           })
-          |> result.map(fn(searched) {
+          |> map(fn(searched) {
             case searched {
               Ok(_) -> Error("Expected a 400 for a misspelled query")
-              Error(text) ->
-                guide_output.stable_json(
-                  opensearch_cluster.described_body(text),
-                  varying_fields,
-                )
+              Error(text) -> stable_json(described_body(text), varying_fields)
             }
           })
-          |> result.flatten
+          |> flatten
 
         // Assert
         found
         |> should
-        |> be_equal(guide_output.stable_file(
-          "guide_searching_parse_error",
-          varying_fields,
-        ))
+        |> be_equal(stable_file("guide_searching_parse_error", varying_fields))
         |> or_fail_with("Expected the parsing_exception body")
       }),
       it("a hit without a year is an unexpected response", fn() {
         // Act
         let found = {
-          use opensearch, index <- opensearch_cluster.with_index("books")
+          use opensearch, index <- with_index("books")
           let notes =
             "{\"title\":\"Notes\",\"author\":\"Kim\",\"in_stock\":true}"
-          use _ <- result.try(
+          use _ <- try(
             document.index(opensearch, index, "9", notes)
-            |> opensearch_cluster.as_text,
+            |> as_text,
           )
-          use Nil <- result.try(opensearch_cluster.refresh(opensearch, index))
-          guide_searching_books.books_about(opensearch, index, "notes")
-          |> result.map_error(string.starts_with(
-            _,
-            "Unexpected search response: {\"took\":",
-          ))
+          use Nil <- try(refresh(opensearch, index))
+          books_about(opensearch, index, "notes")
+          |> map_error(starts_with(_, "Unexpected search response: {\"took\":"))
           |> Ok
         }
 

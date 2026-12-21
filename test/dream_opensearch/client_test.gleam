@@ -34,8 +34,8 @@ import fixtures/opensearch_cluster.{
 }
 import fixtures/opensearch_test_server.{
   CaptureRawBytes, HoldWithoutAnswer, Respond, RespondBytes, await_raw_bytes,
-  await_request, base_url, base_url_with_userinfo, header_values, request_body,
-  request_line, start, unreachable_base_url, unused_port,
+  await_request, base_url, base_url_with_userinfo, header_values, port,
+  request_body, request_line, start, unreachable_base_url, unused_port,
 }
 import gleam/bit_array.{slice}
 import gleam/dynamic/decode.{at}
@@ -532,10 +532,7 @@ pub fn tests() -> TestSuite {
         // Arrange
         let server = start(CaptureRawBytes)
         let os_client =
-          client_for(
-            "https://127.0.0.1:"
-            <> to_string(opensearch_test_server.port(server)),
-          )
+          client_for("https://127.0.0.1:" <> to_string(port(server)))
 
         // Act
         let _ = send_request(os_client, Get, "/", "")
@@ -909,8 +906,7 @@ pub fn tests() -> TestSuite {
         // Arrange
         let server = start(Respond(200, "{}"))
         let os_client = client_for(base_url_with_userinfo(server, "user:pass"))
-        let expected_host =
-          "127.0.0.1:" <> to_string(opensearch_test_server.port(server))
+        let expected_host = "127.0.0.1:" <> to_string(port(server))
 
         // Act
         let _ = send_request(os_client, Get, "/users/_search", "")

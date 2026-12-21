@@ -2,7 +2,9 @@
 ////
 //// Builds a bool query with paging and sorting, with `gleam/json`.
 
-import gleam/json
+import gleam/json.{
+  type Json, bool, int, object, preprocessed_array, string, to_string,
+}
 
 /// Books in stock whose title matches `words`, published in `from_year` or
 /// later, newest first, one page at a time. `page` counts from 1.
@@ -13,49 +15,46 @@ pub fn in_stock_query(
   per_page: Int,
 ) -> String {
   let bool_query =
-    json.object([
+    object([
       #(
         "bool",
-        json.object([
+        object([
           // `must` clauses decide which books match, and how well
-          #(
-            "must",
-            json.preprocessed_array([match("title", json.string(words))]),
-          ),
+          #("must", preprocessed_array([match("title", string(words))])),
           // `filter` clauses only include or exclude, with no score
           #(
             "filter",
-            json.preprocessed_array([
-              term("in_stock", json.bool(True)),
-              at_least("year", json.int(from_year)),
+            preprocessed_array([
+              term("in_stock", bool(True)),
+              at_least("year", int(from_year)),
             ]),
           ),
         ]),
       ),
     ])
-  json.object([
+  object([
     #("query", bool_query),
-    #("from", json.int({ page - 1 } * per_page)),
-    #("size", json.int(per_page)),
-    #("sort", json.preprocessed_array([newest_first()])),
+    #("from", int({ page - 1 } * per_page)),
+    #("size", int(per_page)),
+    #("sort", preprocessed_array([newest_first()])),
   ])
-  |> json.to_string
+  |> to_string
 }
 
-fn match(field: String, value: json.Json) -> json.Json {
-  json.object([#("match", json.object([#(field, value)]))])
+fn match(field: String, value: Json) -> Json {
+  object([#("match", object([#(field, value)]))])
 }
 
-fn term(field: String, value: json.Json) -> json.Json {
-  json.object([#("term", json.object([#(field, value)]))])
+fn term(field: String, value: Json) -> Json {
+  object([#("term", object([#(field, value)]))])
 }
 
-fn at_least(field: String, value: json.Json) -> json.Json {
-  json.object([
-    #("range", json.object([#(field, json.object([#("gte", value)]))])),
+fn at_least(field: String, value: Json) -> Json {
+  object([
+    #("range", object([#(field, object([#("gte", value)]))])),
   ])
 }
 
-fn newest_first() -> json.Json {
-  json.object([#("year", json.object([#("order", json.string("desc"))]))])
+fn newest_first() -> Json {
+  object([#("year", object([#("order", string("desc"))]))])
 }
