@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use `gleam_json` from 3.0.2 and allow the 1.x versions of both development checkers. [Rangefinder](COMPATIBILITY.md) verified the minimums together.
 - Move the client last in all six document operations and in the low-level request. The [migration guide](docs/guides/upgrading.md) lists every old and new signature.
 - Rename `client.from_request` to `client.create_from_request`, `client.send_request` to `client.run_request` and `client.describe_error` to `client.format_error`.
 - Run Dream Standards with all rules in local checks and CI, including pull request checks on GitHub.
