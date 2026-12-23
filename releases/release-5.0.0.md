@@ -47,7 +47,7 @@ pub fn get_document(
 
 ## Testing
 
-All 285 tests passed and covered 137 of 137 executable lines on macOS with Gleam 1.19.2, OTP 29 and two local OpenSearch 2.19.1 nodes. The tests cover authentication, timeouts, malformed responses, wire encoding and the difference between a missing index and a missing document.
+All 285 tests passed and covered 137 of 137 executable lines on a Mac13,1 running macOS with Gleam 1.19.2, OTP 29 and two local OpenSearch 2.19.1 nodes. The tests cover authentication, timeouts, malformed responses, wire encoding and the difference between a missing index and a missing document.
 
 ## Upgrading
 
